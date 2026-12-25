@@ -73,6 +73,8 @@ jobs:
       - name: Update version in Cargo.toml
         run: |
           sed -i "s/^version = .*/version = \"${{ steps.version.outputs.new_version }}\"/" Cargo.toml
+          # Keep the committed lockfile's own-package entry in step with Cargo.toml
+          sed -i "/^name = \"sql-cli\"$/{n;s/^version = .*/version = \"${{ steps.version.outputs.new_version }}\"/}" Cargo.lock
 
       - name: Generate comprehensive release notes
         id: notes
@@ -255,7 +257,7 @@ jobs:
         run: |
           git config user.name "GitHub Actions"
           git config user.email "actions@github.com"
-          git add Cargo.toml RELEASE_NOTES.md
+          git add Cargo.toml Cargo.lock RELEASE_NOTES.md
           git commit -m "chore: bump version to v${{ steps.version.outputs.new_version }}"
           git push
 

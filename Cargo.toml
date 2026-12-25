@@ -86,7 +86,7 @@ ahash = "0.8"
 base64 = "0.22"
 hex = "0.4"
 figlet-rs = "0.1"
-redis = { version = "0.23", optional = true }
+redis = { version = "0.23.5", optional = true }
 rmp-serde = "1.1"
 serde_yaml = "0.9"
 unicode-width = "0.1"
