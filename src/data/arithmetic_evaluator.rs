@@ -49,6 +49,17 @@ pub struct ArithmeticEvaluator<'a> {
     case_insensitive: bool,           // The engine's string-comparison mode, as WHERE honours it
 }
 
+/// Lets window functions evaluate their arguments through the evaluator
+struct EvaluatorAdapter<'a, 'b> {
+    evaluator: &'a mut ArithmeticEvaluator<'b>,
+}
+
+impl ExpressionEvaluator for EvaluatorAdapter<'_, '_> {
+    fn evaluate(&mut self, expr: &SqlExpression, row_index: usize) -> Result<DataValue> {
+        self.evaluator.evaluate(expr, row_index)
+    }
+}
+
 impl<'a> ArithmeticEvaluator<'a> {
     #[must_use]
     pub fn new(table: &'a DataTable) -> Self {
@@ -854,26 +865,7 @@ impl<'a> ArithmeticEvaluator<'a> {
             // Get or create the window context with the transformed spec
             let context = self.get_or_create_window_context(&transformed_spec)?;
 
-            // Create an expression evaluator adapter
-            struct EvaluatorAdapter<'a, 'b> {
-                evaluator: &'a mut ArithmeticEvaluator<'b>,
-                row_index: usize,
-            }
-
-            impl<'a, 'b> ExpressionEvaluator for EvaluatorAdapter<'a, 'b> {
-                fn evaluate(
-                    &mut self,
-                    expr: &SqlExpression,
-                    row_index: usize,
-                ) -> Result<DataValue> {
-                    self.evaluator.evaluate(expr, row_index)
-                }
-            }
-
-            let mut adapter = EvaluatorAdapter {
-                evaluator: self,
-                row_index,
-            };
+            let mut adapter = EvaluatorAdapter { evaluator: self };
 
             let compute_start = Instant::now();
             // Call the window function's compute method
@@ -897,78 +889,6 @@ impl<'a> ArithmeticEvaluator<'a> {
         let eval_start = Instant::now();
 
         let result = match name_upper.as_str() {
-            "LAG" => {
-                // LAG(column, offset, default)
-                if args.is_empty() {
-                    return Err(anyhow!("LAG requires at least 1 argument"));
-                }
-
-                // Get column name
-                let column = match &args[0] {
-                    SqlExpression::Column(col) => col.clone(),
-                    _ => return Err(anyhow!("LAG first argument must be a column")),
-                };
-
-                // Get offset (default 1)
-                let offset = if args.len() > 1 {
-                    match self.evaluate(&args[1], row_index)? {
-                        DataValue::Integer(i) => i as i32,
-                        _ => return Err(anyhow!("LAG offset must be an integer")),
-                    }
-                } else {
-                    1
-                };
-
-                let offset_start = Instant::now();
-                // Get value at offset
-                let value = context
-                    .get_offset_value(row_index, -offset, &column.name)
-                    .unwrap_or(DataValue::Null);
-
-                debug!(
-                    "LAG offset access took {:.2}μs (offset={})",
-                    offset_start.elapsed().as_micros(),
-                    offset
-                );
-
-                Ok(value)
-            }
-            "LEAD" => {
-                // LEAD(column, offset, default)
-                if args.is_empty() {
-                    return Err(anyhow!("LEAD requires at least 1 argument"));
-                }
-
-                // Get column name
-                let column = match &args[0] {
-                    SqlExpression::Column(col) => col.clone(),
-                    _ => return Err(anyhow!("LEAD first argument must be a column")),
-                };
-
-                // Get offset (default 1)
-                let offset = if args.len() > 1 {
-                    match self.evaluate(&args[1], row_index)? {
-                        DataValue::Integer(i) => i as i32,
-                        _ => return Err(anyhow!("LEAD offset must be an integer")),
-                    }
-                } else {
-                    1
-                };
-
-                let offset_start = Instant::now();
-                // Get value at offset
-                let value = context
-                    .get_offset_value(row_index, offset, &column.name)
-                    .unwrap_or(DataValue::Null);
-
-                debug!(
-                    "LEAD offset access took {:.2}μs (offset={})",
-                    offset_start.elapsed().as_micros(),
-                    offset
-                );
-
-                Ok(value)
-            }
             "ROW_NUMBER" => {
                 // ROW_NUMBER() - no arguments
                 Ok(DataValue::Integer(context.get_row_number(row_index) as i64))
@@ -1099,84 +1019,6 @@ impl<'a> ArithmeticEvaluator<'a> {
                     .get_frame_variance(row_index, &column.name)
                     .unwrap_or(DataValue::Null))
             }
-            "MIN" => {
-                // MIN(column) OVER (PARTITION BY ... ROWS n PRECEDING)
-                if args.is_empty() {
-                    return Err(anyhow!("MIN requires 1 argument"));
-                }
-
-                let column = match &args[0] {
-                    SqlExpression::Column(col) => col.clone(),
-                    _ => return Err(anyhow!("MIN argument must be a column")),
-                };
-
-                let frame_rows = context.get_frame_rows(row_index);
-                if frame_rows.is_empty() {
-                    return Ok(DataValue::Null);
-                }
-
-                let source_table = context.source();
-                let col_idx = source_table
-                    .get_column_index(&column.name)
-                    .ok_or_else(|| anyhow!("Column '{}' not found", column.name))?;
-
-                let mut min_value: Option<DataValue> = None;
-                for &row_idx in &frame_rows {
-                    if let Some(value) = source_table.get_value(row_idx, col_idx) {
-                        if !matches!(value, DataValue::Null) {
-                            match &min_value {
-                                None => min_value = Some(value.clone()),
-                                Some(current_min) => {
-                                    if value < current_min {
-                                        min_value = Some(value.clone());
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Ok(min_value.unwrap_or(DataValue::Null))
-            }
-            "MAX" => {
-                // MAX(column) OVER (PARTITION BY ... ROWS n PRECEDING)
-                if args.is_empty() {
-                    return Err(anyhow!("MAX requires 1 argument"));
-                }
-
-                let column = match &args[0] {
-                    SqlExpression::Column(col) => col.clone(),
-                    _ => return Err(anyhow!("MAX argument must be a column")),
-                };
-
-                let frame_rows = context.get_frame_rows(row_index);
-                if frame_rows.is_empty() {
-                    return Ok(DataValue::Null);
-                }
-
-                let source_table = context.source();
-                let col_idx = source_table
-                    .get_column_index(&column.name)
-                    .ok_or_else(|| anyhow!("Column '{}' not found", column.name))?;
-
-                let mut max_value: Option<DataValue> = None;
-                for &row_idx in &frame_rows {
-                    if let Some(value) = source_table.get_value(row_idx, col_idx) {
-                        if !matches!(value, DataValue::Null) {
-                            match &max_value {
-                                None => max_value = Some(value.clone()),
-                                Some(current_max) => {
-                                    if value > current_max {
-                                        max_value = Some(value.clone());
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Ok(max_value.unwrap_or(DataValue::Null))
-            }
             "COUNT" => {
                 // COUNT(*) or COUNT(column) OVER (PARTITION BY ... ROWS n PRECEDING)
                 // Use frame-aware count if frame is specified, otherwise use partition count
@@ -1251,6 +1093,33 @@ impl<'a> ArithmeticEvaluator<'a> {
         );
 
         result
+    }
+
+    /// Evaluate one window function for many rows.
+    ///
+    /// Gives the same answers as evaluating row by row, but looks the function
+    /// and its window context up once instead of once per row.
+    pub fn evaluate_window_function_batch(
+        &mut self,
+        name: &str,
+        args: &[SqlExpression],
+        spec: &WindowSpec,
+        rows: &[usize],
+    ) -> Result<Vec<DataValue>> {
+        let Some(window_fn) = self.window_function_registry.get(name) else {
+            return rows
+                .iter()
+                .map(|&row| self.evaluate_window_function(name, args, spec, row))
+                .collect();
+        };
+
+        window_fn.validate_args(args)?;
+        let spec = window_fn.transform_window_spec(spec, args)?;
+        let context = self.get_or_create_window_context(&spec)?;
+        let mut adapter = EvaluatorAdapter { evaluator: self };
+        rows.iter()
+            .map(|&row| window_fn.compute(&context, row, args, &mut adapter))
+            .collect()
     }
 
     /// Evaluate a method call on a column (e.g., `column.Trim()`)

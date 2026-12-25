@@ -65,8 +65,10 @@ session apiece to fix properly, so **discovery is paused and the effort moves to
 picking them off**. Widen the corpus again when the open list is short, or
 opportunistically when a fix needs a case that doesn't exist yet.
 
-Corpus coverage today: tiers 01–10, **233 cases** (202 AGREE / 14 DIFFER /
-12 GAP / 1 OURS_ONLY / 4 BOTH_ERR as of 2026-10-10, after [P63](#p63) and
+Corpus coverage today: tiers 01–10, **242 cases** (222 AGREE / 4 DIFFER /
+11 GAP / 1 OURS_ONLY / 4 BOTH_ERR as of 2026-12-25, after [P14](#p14),
+[P22](#p22), [P23](#p23), [P32](#p32), [P47](#p47) and [P65](#p65); before that,
+2026-10-10, [P63](#p63) and
 [P64](#p64) fixed the single-equality hash join's RIGHT layout and its operand
 routing; before that R13 slice 6 moved HAVING and `IIF` onto the one truth
 rule, finishing [P62](#p62), and closed [P52](#p52) on every join path; [P51](#p51)
@@ -98,10 +100,11 @@ Suggested fix order, by silent blast radius:
 | **NEXT** | [R13](ENGINE_REFACTORING.md#r13) one expression evaluator — **the active workstream from 2026-09-13** | **Slices 1–2 done 2026-09-13** (value evaluator three-valued, 168 → 174 AGREE, closed P48/P50); **slice 3 done 2026-09-14** (one construction path; case-insensitive mode now honoured outside WHERE, parity unmoved); **slice 4 in progress** (WHERE arms delegate, one operator per commit: BETWEEN/IN 2026-09-15, comparisons 2026-09-18 closing [P54](#p54), IS NULL and LIKE 2026-09-19 closing [P55](#p55), 175 → 179 AGREE; every WHERE operator now delegates; **finished 2026-10-01** with AND/OR/NOT/CASE, closing [P61](#p61) and [P62](#p62) under [D4](#d4), 183 → 186 AGREE); slice 5 (method calls) done 2026-09-26; slice 6 in progress (2026-10-03: pin, then HAVING and `IIF` onto the one truth rule, finishing P62, then JOIN NULL keys, closing [P52](#p52), 191 → 197 AGREE; retiring the WHERE evaluator left). Not a finding but the reason several are cheap to fix only once. WHERE and the value evaluator implement every boolean operator separately with different NULL rules, so the same predicate answers differently in WHERE, HAVING, SELECT and JOIN ON. **Working rule:** a parity fix that touches expression evaluation lands as an R13 slice, not a patch. [P52](#p52) (NULL join keys) is slice 6 |
 | ~~beside R13~~ | ~~[P63](#p63) single-condition `RIGHT JOIN` swaps `a.*` and `b.*`~~ | ✅ **Fixed 2026-10-10** — 197 → **202 AGREE**. A `hash_join_right` sharing P8's column layout; the fix's own test found [P64](#p64) (the hash path routed operands by position, not alias — INNER and LEFT too), closed in the same PR |
 | then | [P60](#p60) `GROUP BY` unknown column → NULL group; [P58](#p58) JOIN ON half | Filed 2026-10-01. P60 is silent and a one-line cause, so cheap; P58's join half is a resolver fix — take it as the first slice of [R14](ENGINE_REFACTORING.md#r14) rather than a patch. [P59](#p59) (quoted alias) rides along if convenient |
-| then | [P47](#p47) `MIN`/`MAX` ranked by type | Silent and cheap, and outside the evaluator (aggregate registries — confirm the live one first, [R12](ENGINE_REFACTORING.md#r12)), so it can land alongside R13 without breaking the working rule |
-| then | [P14](#p14), [P20](#p20), [P23](#p23) | Smaller, self-contained, decisions already taken. Was row 9b, then NEXT until the 2026-09-12 findings displaced it. **Check each against the R13 working rule first** — P20 (`\|\|` with NULL) is an operator in the value evaluator |
+| ~~beside R13~~ | ~~[P47](#p47) `MIN`/`MAX` ranked by type~~, ~~[P14](#p14)~~, ~~[P23](#p23)~~, ~~[P22](#p22)~~, ~~[P32](#p32)~~ | ✅ **Fixed 2026-12-25** — 202 → **222 AGREE** (12 fixed, 8 new AGREE cases). None touches expression evaluation, so they went as one PR. Probing P22 found [P65](#p65), the wider defect behind it, fixed in the same change |
+| then | [P66](#p66) unselected `GROUP BY` keys appear in the output | Silent, and shifts column positions for anything reading the output. Outside the evaluator |
+| then | [P20](#p20) `\|\|` with NULL | Decision already taken, but it is an operator in the value evaluator, so it lands as an R13 slice |
 | 9f | [P42](#p42) `MODE` is numeric-only | Companion to [R12](ENGINE_REFACTORING.md#r12), and cheap if taken with it: the shadowed implementation already handles non-numerics and preserves type, so the fix is largely to stop the live path throwing away what it knows. Also buys the corpus its clearest tie-break case |
-| 10 | [P22](#p22), [P25](#p25), [P26](#p26), [P15](#p15), [P32](#p32), [P38](#p38) | Hard errors — visible, so less urgent than any of the above |
+| 10 | [P25](#p25), [P26](#p26), [P15](#p15), [P38](#p38) | Hard errors — visible, so less urgent than any of the above |
 | 10b | [P39](#p39) `x/0` errors, voiding the whole statement | Hard error like row 10, but the only one whose blast radius is the *query* rather than the cell. Settle the four inconsistent call sites as one decision; it currently has no live probe (see the entry) |
 | 11 | [P35](#p35), [P36](#p36), [P43](#p43) | Not parity obligations — a DuckDB extension, a naming difference, and a `RANGE` endpoint convention. Decide *whether*, not just when. P43 is the one with a migration cost attached, so it wants deciding before it accumulates more callers |
 | 12 | [P40](#p40) a generator's args can't reference columns | Hard error and loudly signposted, so last by blast radius. **Piece 1 (the message) shipped 2026-09-06** after it misdirected a second investigation; pieces 2 (resolve args against the real table) and 3 (row-wise explode) remain, and the explode feature still waits on the `UNNEST` decision |
@@ -733,7 +736,7 @@ annotation be removed.
   `--limit` flag. Recorded separately because the symptom is different.
 
 ### P14 — An ungrouped aggregate over an empty set returns no row
-- **Status:** 🔴 OPEN
+- **Status:** ✅ FIXED 2026-12-25 — three cases DIFFER → AGREE.
 - **Corpus:** `10_aggregate_nulls.toml :: count_star_empty`, `sum_empty`,
   `min_max_empty` (all DIFFER). Controls: `count_nonempty`,
   `grouped_aggregate_empty` (both AGREE).
@@ -759,6 +762,9 @@ annotation be removed.
 - **Why it matters:** this is the shape a dashboard or summary query takes.
   Returning no row where the caller expects one number is a wrong answer that
   reads as "no data" rather than "zero".
+- **Fix:** `apply_select_items` sent an all-aggregate SELECT to the one-row
+  path only when the view had rows. Dropping that condition was enough: the
+  aggregates already finalize to 0 or NULL over an empty row set.
 
 ### P15 — `QUALIFY` rejects an inline window function
 - **Status:** 🔴 OPEN
@@ -1109,7 +1115,8 @@ likely to be believed.
   check it against the reference engine first.
 
 ### P22 — Unimplemented window functions return NULL instead of erroring
-- **Status:** 🔴 OPEN — **scope corrected 2026-08-02, now four functions not five**
+- **Status:** ✅ FIXED 2026-12-25 — four cases DIFFER → AGREE, and an unknown
+  window function is now an error. The silence itself was [P65](#p65).
 - **Corpus:** `09_window.toml :: win_nth_value`, `win_ntile`, `win_percent_rank`,
   `win_cume_dist` (all DIFFER).
 - **Observed:** `NTH_VALUE`, `NTILE`, `PERCENT_RANK` and `CUME_DIST` return
@@ -1138,9 +1145,12 @@ likely to be believed.
   rather than "unsupported".
 - **Related:** same class as P13 — unsupported input degrading into a plausible
   wrong answer instead of a refusal.
+- **Fix:** all four are in the window function registry
+  (`src/sql/window_functions/navigation.rs`), the ranks read from the
+  partition's existing peer groups.
 
 ### P23 — `LAG`/`LEAD` ignore the third (default) argument
-- **Status:** 🔴 OPEN
+- **Status:** ✅ FIXED 2026-12-25 — DIFFER → AGREE.
 - **Corpus:** `09_window.toml :: win_lag_offset_default` (DIFFER).
   Baselines: `win_lag`, `win_lead` (AGREE).
 - **Observed:** `LAG(score, 2, -1)` honours the offset — the 1-arg form is
@@ -1148,6 +1158,12 @@ likely to be believed.
   back NULL instead of `-1`.
 - **Decision:** **Fix.** Small and self-contained: thread the third argument
   through as the out-of-range fallback.
+- **Fix:** three implementations (row-wise, batch LAG, batch LEAD) became one
+  registry function that both paths call. The default applies only when the
+  target row is outside the partition, and is evaluated per row, so
+  `LAG(v, 1, v)` works. The first argument may now be an expression.
+- **Example re-captured:** `window_functions_formal` asked for
+  `LAG(sales, 2, -999)` and its expectation recorded `null`.
 
 ### P24 — A `RANGE` frame is treated as `ROWS`
 - **Status:** 🟢 FIXED 2026-08-30 — 129 → 133 AGREE (+2 fixed, +2 new coverage)
@@ -1361,7 +1377,8 @@ out of date.
   was for. **The note worked; make that sweep routine.**
 
 ### P32 — `NOT LIKE` does not parse
-- **Status:** 🔴 OPEN — hard error, low urgency
+- **Status:** ✅ FIXED 2026-12-25 — GAP → AGREE. `NOT BETWEEN` had the same gap and
+  went with it.
 - **Corpus:** `02_where.toml :: not_like_pattern` (GAP)
 - **Observed:** `WHERE label NOT LIKE 'a%'` fails to parse with
   `Expected IN after NOT` — `NOT` accepts only `IN` after it. `NOT (x LIKE ..)`
@@ -1378,6 +1395,8 @@ out of date.
   operand as of the P18/P19 fix, so closing this is a parser change alone, and
   the corpus case doubles as proof that `NOT LIKE` inherits the NULL semantics
   rather than growing its own.
+- **Fix:** parsed as `NOT (x LIKE y)`, so the NULL rule is inherited as
+  predicted. `NOT LIKE` also works in a SELECT item.
 
 ### P34 — `ORDER BY "col.with.dot"` fails to resolve the column
 - **Status:** 🟢 FIXED 2026-08-30
@@ -2185,7 +2204,7 @@ out of date.
 ---
 
 ### P47 — `MIN`/`MAX` compare by type variant before value, so one float outranks every integer
-- **Status:** 🔴 OPEN — silent, and wrong by orders of magnitude
+- **Status:** ✅ FIXED 2026-12-25 — three cases DIFFER → AGREE.
 - **Corpus:** `10_aggregate_nulls.toml :: max_mixed_int_float`,
   `min_mixed_int_float`, `max_mixed_int_float_from_csv` (all `expect = "DIFFER"`).
 - **Observed:** in a column holding both `Integer` and `Float` values, `MAX`
@@ -2250,6 +2269,10 @@ out of date.
 - **Related:** [P17](#p17) (a derived `PartialOrd` at the window ORDER BY site —
   same root class), [P41](#p41)/[R12](ENGINE_REFACTORING.md#r12) (shadowed
   aggregate implementations), [P42](#p42) (`MODE`'s type handling).
+- **Fix:** one `fold_extreme` in `datavalue_compare.rs`, built on
+  `compare_datavalues`, now used by both aggregate registries and the row-wise
+  window path. The evaluator's own window MIN/MAX arms were unreachable (the
+  registry answers first) and are deleted.
 
 ---
 
@@ -2816,6 +2839,47 @@ out of date.
   left unused). An unqualified operand keeps its written position, as in
   the nested loop.
 - **Found:** 2026-10-10, fixing P63.
+
+---
+
+### P65 — In batch mode, a window function without a batch arm returns NULL
+- **Status:** ✅ FIXED 2026-12-25, with [P22](#p22).
+- **Corpus:** `09_window.toml :: win_sum_expression_argument`,
+  `win_count_expression_argument`, `win_lag_expression_argument`. Rust tests in
+  `tests/aggregate_and_window_parity_tests.rs`.
+- **Observed:** with batch evaluation on, which is the default, `STDDEV(x)
+  OVER`, `MOVING_AVG`, `PERCENT_CHANGE`, `SUM(x * 2) OVER` and even
+  `NOSUCH(x) OVER` all returned NULL for every row. `COUNT(x * 2) OVER` was
+  counted as `COUNT(*)`. With `SQL_CLI_BATCH_WINDOW=0` each gave the right
+  answer, or the right error.
+- **Cause:** the batch dispatch in `query_engine.rs` had arms for eleven
+  functions with a plain column argument. Its fallback logged "using per-row"
+  and evaluated nothing, and the pass that fills the other columns skips
+  window functions as already done.
+- **Why it hid:** P22 recorded the symptom for the four functions that had no
+  implementation at all, so the NULLs looked like the missing implementations.
+  A window function inside a larger expression takes the row-wise path, so
+  `ROUND(STDDEV(x) OVER (...), 2)` was always right.
+- **Fix:** the fallback evaluates through
+  `ArithmeticEvaluator::evaluate_window_function_batch`, which resolves the
+  function and its window once and then computes each row.
+- **Found:** 2026-12-25, probing P22 with a function that *is* implemented.
+
+---
+
+### P66 — `GROUP BY` keys are output even when they are not selected
+- **Status:** 🔴 OPEN
+- **Corpus:** `10_aggregate_nulls.toml :: group_by_key_not_selected` (DIFFER).
+- **Observed:** `SELECT MAX(score) AS hi FROM t GROUP BY team` returns columns
+  `team, hi`; DuckDB returns `hi`. An expression key appears as
+  `group_expr_N`. Keys also always come first, so `SELECT MAX(score) AS hi,
+  team` returns `team, hi`. The harness matches columns by name, so it cannot
+  see the ordering half.
+- **Cause:** `apply_group_by_expressions` (`src/data/group_by_expressions.rs`)
+  builds one result column per GROUP BY expression and then the aggregates,
+  and nothing projects that back to the SELECT list.
+- **Found:** 2026-12-25, by a regression test for [P47](#p47). Not fixed there:
+  HAVING and ORDER BY may rely on the extra columns, so check them first.
 
 ---
 

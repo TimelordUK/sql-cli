@@ -101,6 +101,31 @@ pub fn compare_datavalues(a: &DataValue, b: &DataValue) -> Ordering {
     }
 }
 
+/// Fold one value into a running MIN (`want_min`) or MAX. NULLs are skipped.
+///
+/// Every MIN/MAX must come through here rather than using `<`/`>` on
+/// `DataValue`: the derived `PartialOrd` ranks by variant before value, so any
+/// Float outranks every Integer (P47).
+pub fn fold_extreme(current: &mut Option<DataValue>, value: &DataValue, want_min: bool) {
+    if matches!(value, DataValue::Null) {
+        return;
+    }
+    let replace = match current {
+        None => true,
+        Some(best) => {
+            let ordering = compare_datavalues(value, best);
+            if want_min {
+                ordering.is_lt()
+            } else {
+                ordering.is_gt()
+            }
+        }
+    };
+    if replace {
+        *current = Some(value.clone());
+    }
+}
+
 /// Is this cell NULL for ordering purposes?
 ///
 /// A missing cell (`None`, e.g. a short row) and an explicit `DataValue::Null`

@@ -156,42 +156,69 @@ sql = "SELECT id, team, FIRST_VALUE(score) OVER (PARTITION BY team ORDER BY scor
 # comparator (`compare_for_order_by`), which is what actually stops them
 # drifting apart again — this case only proves it for one shape.
 
-# --- P22: unimplemented window functions return NULL instead of erroring ---
+# --- P22 (fixed 2026-12-25): these returned NULL for every row ---
 
 [[case]]
 id = "win_nth_value"
 data = "null_edges.csv"
 sql = "SELECT id, NTH_VALUE(score, 2) OVER (ORDER BY score DESC, id) AS v FROM null_edges WHERE score IS NOT NULL ORDER BY id"
-expect = "DIFFER"
 
 [[case]]
 id = "win_ntile"
 data = "null_edges.csv"
 sql = "SELECT id, NTILE(3) OVER (ORDER BY score DESC, id) AS v FROM null_edges WHERE score IS NOT NULL ORDER BY id"
-expect = "DIFFER"
 
 [[case]]
 id = "win_percent_rank"
 data = "null_edges.csv"
 sql = "SELECT id, PERCENT_RANK() OVER (ORDER BY score) AS v FROM null_edges WHERE score IS NOT NULL ORDER BY id"
-expect = "DIFFER"
 
 [[case]]
 id = "win_cume_dist"
 data = "null_edges.csv"
 sql = "SELECT id, CUME_DIST() OVER (ORDER BY score) AS v FROM null_edges WHERE score IS NOT NULL ORDER BY id"
-expect = "DIFFER"
 
-# --- P23: LAG/LEAD ignore the third (default) argument ---
+# --- P23 (fixed 2026-12-25): LAG/LEAD ignored the third (default) argument ---
 
 [[case]]
 id = "win_lag_offset_default"
 data = "null_edges.csv"
 sql = "SELECT id, LAG(score, 2, -1) OVER (ORDER BY score, id) AS v FROM null_edges WHERE score IS NOT NULL ORDER BY id"
-expect = "DIFFER"
-# P23. The offset (2) is honoured — `win_lag` proves the 1-arg form works — but
-# the default is dropped, so rows past the partition edge come back NULL
-# instead of -1.
+# P23. The default applies past the partition edge, not to a NULL neighbour.
+
+[[case]]
+id = "win_lead_row_default_partitioned"
+data = "null_edges.csv"
+sql = "SELECT id, LEAD(score, 1, id * 100) OVER (PARTITION BY team ORDER BY id) AS v FROM null_edges ORDER BY id"
+# The default is evaluated per row, and an existing NULL neighbour stays NULL.
+
+[[case]]
+id = "win_nth_value_rows_frame"
+data = "null_edges.csv"
+sql = "SELECT id, NTH_VALUE(id, 2) OVER (ORDER BY id ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING) AS v FROM null_edges ORDER BY id"
+
+[[case]]
+id = "win_ntile_uneven_partitioned"
+data = "null_edges.csv"
+sql = "SELECT id, NTILE(2) OVER (PARTITION BY team ORDER BY id) AS v FROM null_edges ORDER BY id"
+
+# --- P65 (fixed 2026-12-25): no batch arm meant a column of NULLs ---
+
+[[case]]
+id = "win_sum_expression_argument"
+data = "null_edges.csv"
+sql = "SELECT id, SUM(score * 2) OVER (ORDER BY id) AS v FROM null_edges ORDER BY id"
+
+[[case]]
+id = "win_count_expression_argument"
+data = "null_edges.csv"
+sql = "SELECT id, COUNT(score * 2) OVER (ORDER BY id) AS v FROM null_edges ORDER BY id"
+# Not NULL but wrong: an expression argument was counted as COUNT(*).
+
+[[case]]
+id = "win_lag_expression_argument"
+data = "null_edges.csv"
+sql = "SELECT id, LAG(score * 2) OVER (ORDER BY id) AS v FROM null_edges ORDER BY id"
 
 # --- P24: a RANGE frame is treated as ROWS ---
 

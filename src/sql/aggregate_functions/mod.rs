@@ -426,27 +426,7 @@ struct MinMaxState {
 
 impl AggregateState for MinMaxState {
     fn accumulate(&mut self, value: &DataValue) -> Result<()> {
-        if matches!(value, DataValue::Null) {
-            return Ok(());
-        }
-
-        match &self.current {
-            None => {
-                self.current = Some(value.clone());
-            }
-            Some(current) => {
-                let should_update = if self.is_min {
-                    value < current
-                } else {
-                    value > current
-                };
-
-                if should_update {
-                    self.current = Some(value.clone());
-                }
-            }
-        }
-
+        crate::data::datavalue_compare::fold_extreme(&mut self.current, value, self.is_min);
         Ok(())
     }
 

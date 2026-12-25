@@ -3,6 +3,7 @@
 
 use super::{ExpressionEvaluator, WindowFunction};
 use crate::data::datatable::DataValue;
+use crate::data::datavalue_compare::fold_extreme;
 use crate::sql::parser::ast::SqlExpression;
 use crate::sql::window_context::WindowContext;
 use anyhow::{anyhow, Result};
@@ -191,16 +192,7 @@ impl WindowFunction for WindowMinFunction {
         for &frame_row_idx in &frame_rows {
             let value = evaluator.evaluate(&args[0], frame_row_idx)?;
 
-            if !matches!(value, DataValue::Null) {
-                match &min_value {
-                    None => min_value = Some(value),
-                    Some(current_min) => {
-                        if value < *current_min {
-                            min_value = Some(value);
-                        }
-                    }
-                }
-            }
+            fold_extreme(&mut min_value, &value, true);
         }
 
         Ok(min_value.unwrap_or(DataValue::Null))
@@ -252,16 +244,7 @@ impl WindowFunction for WindowMaxFunction {
         for &frame_row_idx in &frame_rows {
             let value = evaluator.evaluate(&args[0], frame_row_idx)?;
 
-            if !matches!(value, DataValue::Null) {
-                match &max_value {
-                    None => max_value = Some(value),
-                    Some(current_max) => {
-                        if value > *current_max {
-                            max_value = Some(value);
-                        }
-                    }
-                }
-            }
+            fold_extreme(&mut max_value, &value, false);
         }
 
         Ok(max_value.unwrap_or(DataValue::Null))

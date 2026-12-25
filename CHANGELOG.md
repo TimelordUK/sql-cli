@@ -26,7 +26,25 @@ disagree with the top-level one: `FIRST_VALUE(score) OVER (ORDER BY score DESC)`
 returned NULL over a partition containing one, and now returns the largest
 non-NULL value.
 
+#### **An aggregate with no `GROUP BY` always returns one row**
+`SELECT COUNT(*) FROM t WHERE <nothing matches>` returned no rows. It now
+returns one row holding `0`; other aggregates give NULL.
+
+#### **An unknown window function is an error**
+It used to return a column of NULLs.
+
+### 🐛 Bug Fixes
+- `MIN`/`MAX` over a column mixing integers and decimals compared by type before
+  value, so `MAX` could return the largest decimal instead of the largest number.
+- `STDDEV`, `VARIANCE`, `MOVING_AVG`, `PERCENT_CHANGE` and other window
+  functions returned NULL for every row unless wrapped in an expression, as did
+  aggregates over an expression such as `SUM(x * 2) OVER (...)`.
+- `LAG` and `LEAD` now honour their third (default) argument.
+- The project builds without the `redis-cache` feature again.
+
 ### ✨ Features
+- `NTILE`, `NTH_VALUE`, `PERCENT_RANK` and `CUME_DIST` window functions.
+- `NOT LIKE` and `NOT BETWEEN`.
 
 #### **`NULLS FIRST` / `NULLS LAST` in `ORDER BY`**
 ```sql

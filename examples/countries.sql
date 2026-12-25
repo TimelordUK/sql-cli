@@ -403,9 +403,7 @@ LIMIT 20;
 GO
 
 -- ---------------------------------------------------------------------------
--- window functions plus a text bar chart. CAST(area AS FLOAT) is deliberate:
--- area mixes integers and floats, and raw MIN/MAX rank by type before value
--- (P47 in docs/SQL_PARITY.md - MAX(area) answers 34.2, not Russia).
+-- window functions plus a text bar chart
 -- ---------------------------------------------------------------------------
 
 WITH
@@ -413,7 +411,7 @@ WITH
         SELECT
             "name.common" AS name,
             region,
-            CAST(area AS FLOAT) AS area
+            area
         FROM #countries
         WHERE area > 0
     )
