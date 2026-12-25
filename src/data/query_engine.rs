@@ -1716,22 +1716,7 @@ impl QueryEngine {
                 // Hide any columns that were promoted from HAVING (synthetic aggregates)
                 // These have the __hidden_agg_ prefix and should not appear in output
                 use crate::query_plan::having_alias_transformer::HIDDEN_AGG_PREFIX;
-                let hidden_indices: Vec<usize> = view
-                    .source()
-                    .columns
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(i, c)| {
-                        if c.name.starts_with(HIDDEN_AGG_PREFIX) {
-                            Some(i)
-                        } else {
-                            None
-                        }
-                    })
-                    .collect();
-                for &idx in hidden_indices.iter().rev() {
-                    view.hide_column(idx);
-                }
+                Self::hide_columns_with_prefix(&mut view, HIDDEN_AGG_PREFIX);
 
                 plan.set_rows_out(view.row_count());
                 plan.add_detail(format!("Output: {} groups", view.row_count()));
@@ -1825,25 +1810,8 @@ impl QueryEngine {
         // Unlike the HIDDEN_AGG_PREFIX strip (which runs right after GROUP BY)
         // this MUST run after ORDER BY — the whole point of the promotion is
         // that the column has to survive projection long enough to be sorted on.
-        {
-            use crate::query_plan::order_by_alias_transformer::HIDDEN_ORDERBY_PREFIX;
-            let hidden_indices: Vec<usize> = view
-                .source()
-                .columns
-                .iter()
-                .enumerate()
-                .filter_map(|(i, c)| {
-                    if c.name.starts_with(HIDDEN_ORDERBY_PREFIX) {
-                        Some(i)
-                    } else {
-                        None
-                    }
-                })
-                .collect();
-            for &idx in hidden_indices.iter().rev() {
-                view.hide_column(idx);
-            }
-        }
+        use crate::query_plan::order_by_alias_transformer::HIDDEN_ORDERBY_PREFIX;
+        Self::hide_columns_with_prefix(&mut view, HIDDEN_ORDERBY_PREFIX);
 
         // Apply LIMIT/OFFSET
         if let Some(limit) = statement.limit {
@@ -2993,6 +2961,19 @@ impl QueryEngine {
 
         // Create a new view with only unique rows
         Ok(view.with_rows(unique_row_indices))
+    }
+
+    /// Hide the synthetic columns whose names start with `prefix`.
+    ///
+    /// By name, because `DataView::hide_column` takes a position among the
+    /// *visible* columns, which stops matching the source index as soon as
+    /// anything has been hidden.
+    fn hide_columns_with_prefix(view: &mut DataView, prefix: &str) {
+        for name in view.source().column_names() {
+            if name.starts_with(prefix) {
+                view.hide_column_by_name(&name);
+            }
+        }
     }
 
     /// Resolve `ORDER BY <n>` - a 1-based positional reference to a select-list

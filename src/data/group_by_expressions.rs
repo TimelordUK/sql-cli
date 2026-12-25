@@ -12,6 +12,7 @@ use crate::data::query_engine::QueryEngine;
 use crate::data::trilean::Trilean;
 use crate::sql::aggregates::contains_aggregate;
 use crate::sql::parser::ast::{SelectItem, SqlExpression};
+use crate::sql::parser::walk::visit_all;
 use tracing::debug;
 
 /// Detailed phase information for GROUP BY operations
@@ -94,8 +95,9 @@ impl GroupByExpressions for QueryEngine {
 
             // Evaluate GROUP BY expressions for this row
             for expr in group_by_exprs {
-                let value = evaluator.evaluate(expr, row_idx).unwrap_or(DataValue::Null);
-                key_values.push(value);
+                // An error is the query's error. Reading it as NULL put every
+                // row of a misspelt key into one plausible group (P60).
+                key_values.push(evaluator.evaluate(expr, row_idx)?);
             }
 
             let key = GroupKey(key_values.clone()); // Need to clone here for the key
@@ -154,113 +156,24 @@ impl GroupByExpressions for QueryEngine {
             groups.len()
         );
 
-        // Create a result table for the grouped data
+        check_columns_exist(&view, group_by_exprs, select_items, case_insensitive)?;
+
+        // The result has one column per SELECT item, in SELECT order. Keys that
+        // are not selected are not output (P66); a clause that needs one gets it
+        // from a hidden SELECT item (ORDER BY) or from the HAVING row below.
+        let output = plan_output(group_by_exprs, select_items)?;
         let mut result_table = DataTable::new("grouped_result");
-
-        // First, scan SELECT items to find non-aggregate expressions and their aliases
-        let mut aggregate_columns = Vec::new();
-        let mut non_aggregate_exprs = Vec::new();
-        // Computed expressions that depend only on GROUP BY columns but aren't
-        // direct matches (e.g. `user_id + 10` when GROUP BY is `user_id`).
-        // These need a result column and per-group evaluation.
-        let mut derived_grouped_exprs: Vec<(SqlExpression, String)> = Vec::new();
-        let mut group_by_aliases = Vec::new();
-
-        // Map GROUP BY expressions to their aliases from SELECT items
-        for (i, group_expr) in group_by_exprs.iter().enumerate() {
-            let mut found_alias = None;
-
-            // Look for a matching SELECT item with an alias
-            for item in select_items {
-                if let SelectItem::Expression { expr, alias, .. } = item {
-                    if !contains_aggregate(expr) && expressions_match(expr, group_expr) {
-                        found_alias = Some(alias.clone());
-                        break;
-                    }
-                }
-            }
-
-            // Use found alias or generate a default one
-            let alias = found_alias.unwrap_or_else(|| match group_expr {
-                SqlExpression::Column(column_ref) => column_ref.name.clone(),
-                _ => format!("group_expr_{}", i + 1),
-            });
-
-            result_table.add_column(DataColumn::new(&alias));
-            group_by_aliases.push(alias);
+        for (name, _) in &output {
+            result_table.add_column(DataColumn::new(name));
         }
 
-        // Now process SELECT items to find aggregates and validate non-aggregates
-        for item in select_items {
-            match item {
-                SelectItem::Expression { expr, alias, .. } => {
-                    if contains_aggregate(expr) {
-                        // Aggregate expression
-                        result_table.add_column(DataColumn::new(alias));
-                        aggregate_columns.push((expr.clone(), alias.clone()));
-                    } else {
-                        // Non-aggregate expression - must match a GROUP BY expression
-                        let mut found = false;
-                        for group_expr in group_by_exprs {
-                            if expressions_match(expr, group_expr) {
-                                found = true;
-                                non_aggregate_exprs.push((expr.clone(), alias.clone()));
-                                break;
-                            }
-                        }
-                        if !found {
-                            // Walk the expression and confirm every column ref
-                            // it touches is grouped (either appears in a GROUP
-                            // BY expression directly, or is referenced by one).
-                            // This permits computed expressions that depend
-                            // only on grouping keys, e.g.:
-                            //   SELECT user_id + 10 FROM t GROUP BY user_id
-                            // which standard SQL allows.
-                            let mut referenced_cols = Vec::new();
-                            collect_column_refs(expr, &mut referenced_cols);
-                            let all_grouped = !referenced_cols.is_empty()
-                                && referenced_cols.iter().all(|col_name| {
-                                    group_by_exprs
-                                        .iter()
-                                        .any(|ge| expression_references_column(ge, col_name))
-                                });
-                            if !all_grouped {
-                                return Err(anyhow!(
-                                    "Expression '{}' must appear in GROUP BY clause or be used in an aggregate function",
-                                    alias
-                                ));
-                            }
-                            // Add a column for the derived expression and remember
-                            // it so Phase 2 evaluates it on each group's first row.
-                            result_table.add_column(DataColumn::new(alias));
-                            derived_grouped_exprs.push((expr.clone(), alias.clone()));
-                        }
-                    }
-                }
-                SelectItem::Column {
-                    column: col_ref, ..
-                } => {
-                    // Check if this column is in a GROUP BY expression
-                    let in_group_by = group_by_exprs.iter().any(
-                        |expr| matches!(expr, SqlExpression::Column(name) if name.name == col_ref.name),
-                    );
-
-                    if !in_group_by {
-                        return Err(anyhow!(
-                            "Column '{}' must appear in GROUP BY clause or be used in an aggregate function",
-                            col_ref.name
-                        ));
-                    }
-                }
-                SelectItem::Star { .. } => {
-                    // For GROUP BY queries, * includes GROUP BY columns
-                    // Already handled by adding group_by_aliases columns
-                }
-                SelectItem::StarExclude { .. } => {
-                    // StarExclude behaves like Star in GROUP BY context
-                    // Expansion happens later in the query execution pipeline
-                }
-            }
+        // HAVING sees every key under its own name, then the output columns.
+        let mut having_table = DataTable::new("having_eval");
+        for (i, group_expr) in group_by_exprs.iter().enumerate() {
+            having_table.add_column(DataColumn::new(&key_name(i, group_expr)));
+        }
+        for (name, _) in &output {
+            having_table.add_column(DataColumn::new(name));
         }
 
         // Phase 2: Process each group (aggregate computation)
@@ -271,47 +184,24 @@ impl GroupByExpressions for QueryEngine {
         let mut groups_filtered = 0;
 
         for (group_key, group_view) in groups {
-            let mut row_values = Vec::new();
-
-            // Add GROUP BY expression values
-            for value in &group_key.0 {
-                row_values.push(value.clone());
-            }
-
-            // Calculate aggregate values for this group
             let agg_start = Instant::now();
-            for (expr, _col_name) in &aggregate_columns {
-                let group_rows = group_view.get_visible_rows();
-                let mut evaluator = ArithmeticEvaluator::new(group_view.source())
-                    .with_case_insensitive(case_insensitive)
-                    .with_visible_rows(group_rows.clone());
+            let group_rows = group_view.get_visible_rows();
+            let first_row = group_rows.first().copied();
+            let mut evaluator = ArithmeticEvaluator::new(group_view.source())
+                .with_case_insensitive(case_insensitive)
+                .with_visible_rows(group_rows);
 
-                let value = if group_view.row_count() > 0 && !group_rows.is_empty() {
-                    evaluator
-                        .evaluate(expr, group_rows[0])
-                        .unwrap_or(DataValue::Null)
-                } else {
-                    DataValue::Null
-                };
-
-                row_values.push(value);
-            }
-
-            // Evaluate derived expressions that depend only on GROUP BY columns.
-            // Same value for every row in the group, so evaluating on the first
-            // row of the group is correct.
-            for (expr, _alias) in &derived_grouped_exprs {
-                let group_rows = group_view.get_visible_rows();
-                let value = if !group_rows.is_empty() {
-                    let mut evaluator = ArithmeticEvaluator::new(group_view.source())
-                        .with_case_insensitive(case_insensitive);
-                    evaluator
-                        .evaluate(expr, group_rows[0])
-                        .unwrap_or(DataValue::Null)
-                } else {
-                    DataValue::Null
-                };
-                row_values.push(value);
+            let mut row_values = Vec::with_capacity(output.len());
+            for (_, value) in &output {
+                row_values.push(match value {
+                    OutputValue::Key(i) => group_key.0[*i].clone(),
+                    // Unknown columns are already ruled out. What is left are
+                    // data errors such as a zero divisor, which stay NULL for
+                    // the group until P39 is settled.
+                    OutputValue::PerGroup(expr) => first_row
+                        .and_then(|row| evaluator.evaluate(expr, row).ok())
+                        .unwrap_or(DataValue::Null),
+                });
             }
 
             aggregation_time += agg_start.elapsed();
@@ -319,21 +209,12 @@ impl GroupByExpressions for QueryEngine {
             // Evaluate HAVING clause if present
             let having_start = Instant::now();
             if let Some(having_expr) = having {
-                // Create a temporary table with one row containing the group values
-                let mut temp_table = DataTable::new("having_eval");
-
-                // Add columns for GROUP BY expressions
-                for alias in &group_by_aliases {
-                    temp_table.add_column(DataColumn::new(alias));
-                }
-
-                // Add columns for aggregates
-                for (_, alias) in &aggregate_columns {
-                    temp_table.add_column(DataColumn::new(alias));
-                }
-
+                // Evaluate against a one-row table holding this group's values
+                let mut temp_table = having_table.clone();
+                let mut having_values = group_key.0.clone();
+                having_values.extend(row_values.iter().cloned());
                 temp_table
-                    .add_row(DataRow::new(row_values.clone()))
+                    .add_row(DataRow::new(having_values))
                     .map_err(|e| anyhow!("Failed to create temp table for HAVING: {}", e))?;
 
                 // Evaluate HAVING expression
@@ -394,6 +275,140 @@ impl GroupByExpressions for QueryEngine {
 
         Ok((DataView::new(Arc::new(result_table)), phase_info))
     }
+}
+
+/// Where one output column of a grouped query gets its value
+enum OutputValue<'a> {
+    /// The GROUP BY key at this position
+    Key(usize),
+    /// Evaluated once per group: an aggregate, or an expression over the keys,
+    /// which has the same value on every row of the group
+    PerGroup(&'a SqlExpression),
+}
+
+/// The name a GROUP BY key goes by when no SELECT item names it
+fn key_name(position: usize, group_expr: &SqlExpression) -> String {
+    match group_expr {
+        SqlExpression::Column(column_ref) => column_ref.name.clone(),
+        _ => format!("group_expr_{}", position + 1),
+    }
+}
+
+/// Map the SELECT list to named output columns, rejecting any item that is
+/// neither grouped nor an aggregate.
+fn plan_output<'a>(
+    group_by_exprs: &[SqlExpression],
+    select_items: &'a [SelectItem],
+) -> Result<Vec<(String, OutputValue<'a>)>> {
+    let mut output = Vec::new();
+
+    for item in select_items {
+        match item {
+            SelectItem::Expression { expr, alias, .. } => {
+                let key = group_by_exprs
+                    .iter()
+                    .position(|group_expr| expressions_match(expr, group_expr));
+                let value = match key {
+                    _ if contains_aggregate(expr) => OutputValue::PerGroup(expr),
+                    Some(i) => OutputValue::Key(i),
+                    None if depends_only_on_keys(expr, group_by_exprs) => {
+                        OutputValue::PerGroup(expr)
+                    }
+                    None => {
+                        return Err(anyhow!(
+                            "Expression '{}' must appear in GROUP BY clause or be used in an aggregate function",
+                            alias
+                        ));
+                    }
+                };
+                output.push((alias.clone(), value));
+            }
+            SelectItem::Column { column, .. } => {
+                let key = group_by_exprs.iter().position(
+                    |expr| matches!(expr, SqlExpression::Column(name) if name.name == column.name),
+                );
+                let Some(i) = key else {
+                    return Err(anyhow!(
+                        "Column '{}' must appear in GROUP BY clause or be used in an aggregate function",
+                        column.name
+                    ));
+                };
+                output.push((column.name.clone(), OutputValue::Key(i)));
+            }
+            // In a grouped query `*` means the grouping keys
+            SelectItem::Star { .. } => {
+                for (i, group_expr) in group_by_exprs.iter().enumerate() {
+                    output.push((key_name(i, group_expr), OutputValue::Key(i)));
+                }
+            }
+            SelectItem::StarExclude {
+                excluded_columns, ..
+            } => {
+                for (i, group_expr) in group_by_exprs.iter().enumerate() {
+                    let name = key_name(i, group_expr);
+                    if !excluded_columns
+                        .iter()
+                        .any(|excluded| excluded.eq_ignore_ascii_case(&name))
+                    {
+                        output.push((name, OutputValue::Key(i)));
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(output)
+}
+
+/// Whether every column `expr` reads is grouped, as in
+/// `SELECT user_id + 10 ... GROUP BY user_id`, which standard SQL allows.
+fn depends_only_on_keys(expr: &SqlExpression, group_by_exprs: &[SqlExpression]) -> bool {
+    let mut referenced = Vec::new();
+    collect_column_refs(expr, &mut referenced);
+    !referenced.is_empty()
+        && referenced.iter().all(|column| {
+            group_by_exprs
+                .iter()
+                .any(|group_expr| expression_references_column(group_expr, column))
+        })
+}
+
+/// Fail if a GROUP BY key or SELECT expression names a column that does not
+/// exist, using the evaluator's own resolution.
+///
+/// Checked up front because evaluation cannot be relied on to notice: it never
+/// happens when no rows match, and a grouped aggregate reads an error as NULL.
+fn check_columns_exist(
+    view: &DataView,
+    group_by_exprs: &[SqlExpression],
+    select_items: &[SelectItem],
+    case_insensitive: bool,
+) -> Result<()> {
+    let table = view.source();
+    if table.row_count() == 0 {
+        return Ok(());
+    }
+
+    let mut columns = Vec::new();
+    let selected = select_items.iter().filter_map(|item| match item {
+        SelectItem::Expression { expr, .. } => Some(expr),
+        _ => None,
+    });
+    for expr in group_by_exprs.iter().chain(selected) {
+        visit_all(expr, &mut |e| {
+            if let SqlExpression::Column(column) = e {
+                if column.name != "*" {
+                    columns.push(e);
+                }
+            }
+        });
+    }
+
+    let mut evaluator = ArithmeticEvaluator::new(table).with_case_insensitive(case_insensitive);
+    for column in columns {
+        evaluator.evaluate(column, 0)?;
+    }
+    Ok(())
 }
 
 /// Check if two expressions are equivalent (for GROUP BY validation)

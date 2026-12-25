@@ -205,6 +205,9 @@ mod test_window_context;
 #[path = "aggregate_and_window_parity_tests.rs"]
 mod aggregate_and_window_parity_tests;
 
+#[path = "group_by_output_tests.rs"]
+mod group_by_output_tests;
+
 #[path = "window_after_where_tests.rs"]
 mod window_after_where_tests;
 

@@ -101,3 +101,68 @@ expect = "BOTH_ERR"
 # P62 / D4. Text that does not read as a boolean is an error in DuckDB, and in
 # our WHERE and (since R13 slice 6, 2026-10-03) HAVING; HAVING's is_truthy
 # kept every non-NULL group instead (was OURS_ONLY).
+
+# --- P66 (fixed 2026-12-25): the output is the SELECT list, not keys + aggregates ---
+
+[[case]]
+id = "group_by_ordinal_order_aggregate_first"
+data = "null_edges.csv"
+sql = "SELECT MAX(score) AS hi, team FROM null_edges WHERE score IS NOT NULL AND team IS NOT NULL GROUP BY team ORDER BY 1"
+# Keys were always put first, so ordinal 1 sorted by `team`.
+
+[[case]]
+id = "group_by_renamed_key_order_by_own_name"
+data = "null_edges.csv"
+sql = "SELECT team AS t, MAX(score) AS hi FROM null_edges GROUP BY team ORDER BY team"
+
+[[case]]
+id = "group_by_distinct_aggregate_only"
+data = "null_edges.csv"
+sql = "SELECT DISTINCT COUNT(*) AS n FROM null_edges GROUP BY team ORDER BY n"
+
+[[case]]
+id = "in_subquery_grouped_aggregate_only"
+data = "null_edges.csv"
+sql = "SELECT id FROM null_edges WHERE score IN (SELECT MAX(score) FROM null_edges GROUP BY team) ORDER BY id"
+# Was an error: the subquery returned two columns.
+
+[[case]]
+id = "derived_key_expression_with_having"
+data = "null_edges.csv"
+sql = "SELECT UPPER(team) AS u, COUNT(*) AS n FROM null_edges GROUP BY team HAVING COUNT(*) > 2 ORDER BY u"
+
+# --- P60 (fixed 2026-12-25): an unknown column is an error, not a NULL group ---
+
+[[case]]
+id = "group_by_unknown_column"
+data = "null_edges.csv"
+sql = "SELECT COUNT(*) AS n FROM null_edges GROUP BY nosuch"
+expect = "BOTH_ERR"
+
+[[case]]
+id = "grouped_aggregate_unknown_column"
+data = "null_edges.csv"
+sql = "SELECT team, SUM(nosuch) AS s FROM null_edges GROUP BY team"
+expect = "BOTH_ERR"
+
+# --- internal columns stay internal ---
+
+[[case]]
+id = "group_by_having_and_order_by_unselected"
+data = "null_edges.csv"
+sql = "SELECT MAX(score) AS hi FROM null_edges GROUP BY team HAVING COUNT(*) > 1 ORDER BY COUNT(*), MIN(id)"
+# Leaked a `__hidden_orderby_N` column when HAVING had hidden one as well.
+
+# --- P67: accepted by DuckDB, rejected here ---
+
+[[case]]
+id = "group_by_ordinal"
+data = "null_edges.csv"
+sql = "SELECT team, COUNT(*) AS n FROM null_edges GROUP BY 1 ORDER BY team"
+expect = "GAP"
+
+[[case]]
+id = "group_by_with_constant"
+data = "null_edges.csv"
+sql = "SELECT 'x' AS k, team, COUNT(*) AS n FROM null_edges GROUP BY team ORDER BY team"
+expect = "GAP"

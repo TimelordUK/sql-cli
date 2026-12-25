@@ -334,5 +334,4 @@ sql = "SELECT MAX(area) AS mx FROM countries"
 id = "group_by_key_not_selected"
 data = "null_edges.csv"
 sql = "SELECT MAX(score) AS hi FROM null_edges GROUP BY team"
-expect = "DIFFER"
-# P66. We return the key too: columns `team, hi` where DuckDB returns `hi`.
+# P66, fixed 2026-12-25. The key was output too: `team, hi`, not `hi`.
