@@ -48,7 +48,6 @@ winapi = { version = "0.3", features = ["processthreadsapi", "psapi", "memoryapi
 [dependencies]
 reedline = "0.30"
 crossterm = { version = "0.28", features = ["use-dev-tty"] }
-nom = "7.1"
 walkdir = "2"
 globset = "0.4"
 serde = { version = "1.0", features = ["derive"] }
@@ -82,7 +81,6 @@ uuid = { version = "1.6", features = ["v4"] }
 fxhash = "0.2"
 num-bigint = "0.4"
 num-traits = "0.2"
-ahash = "0.8"
 base64 = "0.22"
 hex = "0.4"
 figlet-rs = "0.1"

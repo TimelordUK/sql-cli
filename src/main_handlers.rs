@@ -53,6 +53,7 @@ pub fn handle_refactoring_flags(args: &[String]) -> Option<io::Result<()>> {
 
 /// Handle cache-related flags
 /// Returns Some(result) if handled, None if flag not found
+#[cfg(feature = "redis-cache")]
 pub fn handle_cache_flags(args: &[String]) -> Option<io::Result<()>> {
     if args.contains(&"--cache-purge".to_string()) {
         use sql_cli::redis_cache_module::RedisCache;
@@ -73,6 +74,17 @@ pub fn handle_cache_flags(args: &[String]) -> Option<io::Result<()>> {
                 std::process::exit(1);
             }
         }
+    }
+
+    None
+}
+
+/// Without the `redis-cache` feature there is no cache to purge.
+#[cfg(not(feature = "redis-cache"))]
+pub fn handle_cache_flags(args: &[String]) -> Option<io::Result<()>> {
+    if args.contains(&"--cache-purge".to_string()) {
+        eprintln!("❌ This build has no cache support (built without the redis-cache feature)");
+        std::process::exit(1);
     }
 
     None
