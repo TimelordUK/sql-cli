@@ -202,6 +202,9 @@ mod test_where_arithmetic;
 #[path = "test_window_context.rs"]
 mod test_window_context;
 
+#[path = "aggregate_and_window_parity_tests.rs"]
+mod aggregate_and_window_parity_tests;
+
 #[path = "window_after_where_tests.rs"]
 mod window_after_where_tests;
 

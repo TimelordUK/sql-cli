@@ -171,24 +171,7 @@ impl MinMaxState {
     }
 
     pub fn add(&mut self, value: &DataValue) -> Result<()> {
-        if matches!(value, DataValue::Null) {
-            return Ok(());
-        }
-
-        if let Some(ref current) = self.current {
-            let should_update = if self.is_min {
-                value < current
-            } else {
-                value > current
-            };
-
-            if should_update {
-                self.current = Some(value.clone());
-            }
-        } else {
-            self.current = Some(value.clone());
-        }
-
+        crate::data::datavalue_compare::fold_extreme(&mut self.current, value, self.is_min);
         Ok(())
     }
 

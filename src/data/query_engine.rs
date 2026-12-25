@@ -2154,9 +2154,9 @@ impl QueryEngine {
             SelectItem::StarExclude { .. } => false, // StarExclude is not aggregate-compatible
         });
 
-        if has_aggregates && all_aggregate_compatible && view.row_count() > 0 {
-            // Special handling for aggregate queries with constants (no GROUP BY)
-            // These should produce exactly one row
+        if has_aggregates && all_aggregate_compatible {
+            // An aggregate with no GROUP BY produces exactly one row, even over
+            // an empty input (P14): COUNT gives 0, everything else NULL.
             debug!("QueryEngine::apply_select_items - detected aggregate query with constants");
             return self.apply_aggregate_select(view, select_items);
         }
@@ -2367,166 +2367,47 @@ impl QueryEngine {
 
                 // Process each function using this window
                 for spec in specs {
-                    match spec.function_name.as_str() {
-                        "LAG" => {
-                            // Extract column and offset from arguments
-                            if let Some(SqlExpression::Column(col_ref)) = spec.args.get(0) {
-                                let column_name = col_ref.name.as_str();
-                                let offset = if let Some(SqlExpression::NumberLiteral(n)) =
-                                    spec.args.get(1)
-                                {
-                                    n.parse::<i64>().unwrap_or(1)
-                                } else {
-                                    1 // default offset
-                                };
+                    let column = match spec.args.first() {
+                        Some(SqlExpression::Column(col_ref)) => Some(col_ref.name.as_str()),
+                        _ => None,
+                    };
+                    let counts_rows = match spec.args.first() {
+                        None => true,
+                        Some(SqlExpression::StringLiteral(s)) => s == "*",
+                        Some(_) => false,
+                    };
 
-                                let values = context.evaluate_lag_batch(
-                                    visible_rows,
-                                    column_name,
-                                    offset,
-                                )?;
-
-                                // Write results to the output column
-                                for (row_idx, value) in values.into_iter().enumerate() {
-                                    batch_results[row_idx][spec.output_column_index] = value;
-                                }
-                            }
+                    let values = match (spec.function_name.as_str(), column) {
+                        ("ROW_NUMBER", _) => context.evaluate_row_number_batch(visible_rows)?,
+                        ("RANK", _) => context.evaluate_rank_batch(visible_rows)?,
+                        ("DENSE_RANK", _) => context.evaluate_dense_rank_batch(visible_rows)?,
+                        ("SUM", Some(col)) => context.evaluate_sum_batch(visible_rows, col)?,
+                        ("AVG", Some(col)) => context.evaluate_avg_batch(visible_rows, col)?,
+                        ("MIN", Some(col)) => context.evaluate_min_batch(visible_rows, col)?,
+                        ("MAX", Some(col)) => context.evaluate_max_batch(visible_rows, col)?,
+                        ("COUNT", Some(_)) => context.evaluate_count_batch(visible_rows, column)?,
+                        ("COUNT", None) if counts_rows => {
+                            context.evaluate_count_batch(visible_rows, None)?
                         }
-                        "LEAD" => {
-                            // Extract column and offset from arguments
-                            if let Some(SqlExpression::Column(col_ref)) = spec.args.get(0) {
-                                let column_name = col_ref.name.as_str();
-                                let offset = if let Some(SqlExpression::NumberLiteral(n)) =
-                                    spec.args.get(1)
-                                {
-                                    n.parse::<i64>().unwrap_or(1)
-                                } else {
-                                    1 // default offset
-                                };
-
-                                let values = context.evaluate_lead_batch(
-                                    visible_rows,
-                                    column_name,
-                                    offset,
-                                )?;
-
-                                // Write results to the output column
-                                for (row_idx, value) in values.into_iter().enumerate() {
-                                    batch_results[row_idx][spec.output_column_index] = value;
-                                }
-                            }
+                        ("FIRST_VALUE", Some(col)) => {
+                            context.evaluate_first_value_batch(visible_rows, col)?
                         }
-                        "ROW_NUMBER" => {
-                            let values = context.evaluate_row_number_batch(visible_rows)?;
-
-                            // Write results to the output column
-                            for (row_idx, value) in values.into_iter().enumerate() {
-                                batch_results[row_idx][spec.output_column_index] = value;
-                            }
+                        ("LAST_VALUE", Some(col)) => {
+                            context.evaluate_last_value_batch(visible_rows, col)?
                         }
-                        "RANK" => {
-                            let values = context.evaluate_rank_batch(visible_rows)?;
+                        // No column fast path: other functions, and expression
+                        // arguments. An unknown function is an error here, not
+                        // a column of NULLs (P22, P65).
+                        _ => evaluator.evaluate_window_function_batch(
+                            &spec.function_name,
+                            &spec.args,
+                            &spec.spec,
+                            visible_rows,
+                        )?,
+                    };
 
-                            // Write results to the output column
-                            for (row_idx, value) in values.into_iter().enumerate() {
-                                batch_results[row_idx][spec.output_column_index] = value;
-                            }
-                        }
-                        "DENSE_RANK" => {
-                            let values = context.evaluate_dense_rank_batch(visible_rows)?;
-
-                            // Write results to the output column
-                            for (row_idx, value) in values.into_iter().enumerate() {
-                                batch_results[row_idx][spec.output_column_index] = value;
-                            }
-                        }
-                        "SUM" => {
-                            if let Some(SqlExpression::Column(col_ref)) = spec.args.get(0) {
-                                let column_name = col_ref.name.as_str();
-                                let values =
-                                    context.evaluate_sum_batch(visible_rows, column_name)?;
-
-                                for (row_idx, value) in values.into_iter().enumerate() {
-                                    batch_results[row_idx][spec.output_column_index] = value;
-                                }
-                            }
-                        }
-                        "AVG" => {
-                            if let Some(SqlExpression::Column(col_ref)) = spec.args.get(0) {
-                                let column_name = col_ref.name.as_str();
-                                let values =
-                                    context.evaluate_avg_batch(visible_rows, column_name)?;
-
-                                for (row_idx, value) in values.into_iter().enumerate() {
-                                    batch_results[row_idx][spec.output_column_index] = value;
-                                }
-                            }
-                        }
-                        "MIN" => {
-                            if let Some(SqlExpression::Column(col_ref)) = spec.args.get(0) {
-                                let column_name = col_ref.name.as_str();
-                                let values =
-                                    context.evaluate_min_batch(visible_rows, column_name)?;
-
-                                for (row_idx, value) in values.into_iter().enumerate() {
-                                    batch_results[row_idx][spec.output_column_index] = value;
-                                }
-                            }
-                        }
-                        "MAX" => {
-                            if let Some(SqlExpression::Column(col_ref)) = spec.args.get(0) {
-                                let column_name = col_ref.name.as_str();
-                                let values =
-                                    context.evaluate_max_batch(visible_rows, column_name)?;
-
-                                for (row_idx, value) in values.into_iter().enumerate() {
-                                    batch_results[row_idx][spec.output_column_index] = value;
-                                }
-                            }
-                        }
-                        "COUNT" => {
-                            // COUNT can be COUNT(*) or COUNT(column)
-                            let column_name = match spec.args.get(0) {
-                                Some(SqlExpression::Column(col_ref)) => Some(col_ref.name.as_str()),
-                                Some(SqlExpression::StringLiteral(s)) if s == "*" => None,
-                                _ => None,
-                            };
-
-                            let values = context.evaluate_count_batch(visible_rows, column_name)?;
-
-                            for (row_idx, value) in values.into_iter().enumerate() {
-                                batch_results[row_idx][spec.output_column_index] = value;
-                            }
-                        }
-                        "FIRST_VALUE" => {
-                            if let Some(SqlExpression::Column(col_ref)) = spec.args.get(0) {
-                                let column_name = col_ref.name.as_str();
-                                let values = context
-                                    .evaluate_first_value_batch(visible_rows, column_name)?;
-
-                                for (row_idx, value) in values.into_iter().enumerate() {
-                                    batch_results[row_idx][spec.output_column_index] = value;
-                                }
-                            }
-                        }
-                        "LAST_VALUE" => {
-                            if let Some(SqlExpression::Column(col_ref)) = spec.args.get(0) {
-                                let column_name = col_ref.name.as_str();
-                                let values =
-                                    context.evaluate_last_value_batch(visible_rows, column_name)?;
-
-                                for (row_idx, value) in values.into_iter().enumerate() {
-                                    batch_results[row_idx][spec.output_column_index] = value;
-                                }
-                            }
-                        }
-                        _ => {
-                            // Fall back to per-row evaluation for unsupported functions
-                            debug!(
-                                "Window function {} not supported in batch mode, using per-row",
-                                spec.function_name
-                            );
-                        }
+                    for (row_idx, value) in values.into_iter().enumerate() {
+                        batch_results[row_idx][spec.output_column_index] = value;
                     }
                 }
             }

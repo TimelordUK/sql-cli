@@ -47,6 +47,15 @@ impl PartitionKey {
     }
 }
 
+/// A row's place in its partition. All positions are 0-based and inclusive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PeerPosition {
+    pub position: usize,
+    pub first_peer: usize,
+    pub last_peer: usize,
+    pub partition_rows: usize,
+}
+
 /// An ordered partition containing row indices
 #[derive(Debug, Clone)]
 pub struct OrderedPartition {
@@ -439,7 +448,32 @@ impl WindowContext {
         );
     }
 
-    /// Get value at offset from current row (for LAG/LEAD)
+    /// The row `offset` places from `row_index` within its partition, or `None`
+    /// when that falls outside the partition.
+    pub fn get_row_at_offset(&self, row_index: usize, offset: i64) -> Option<usize> {
+        let partition = self
+            .partitions
+            .get(self.row_to_partition.get(&row_index)?)?;
+        let target = (partition.get_position(row_index)? as i64).checked_add(offset)?;
+        partition.rows.get(usize::try_from(target).ok()?).copied()
+    }
+
+    /// Where a row sits within its partition and its group of ORDER BY peers
+    pub fn get_peer_position(&self, row_index: usize) -> Option<PeerPosition> {
+        let partition = self
+            .partitions
+            .get(self.row_to_partition.get(&row_index)?)?;
+        let position = partition.get_position(row_index)?;
+        let (first_peer, last_peer) = partition.peer_bounds_at(position)?;
+        Some(PeerPosition {
+            position,
+            first_peer,
+            last_peer,
+            partition_rows: partition.rows.len(),
+        })
+    }
+
+    /// Get value at offset from current row
     pub fn get_offset_value(
         &self,
         current_row: usize,
@@ -1101,81 +1135,6 @@ impl WindowContext {
         }
 
         max_value.or(Some(DataValue::Null))
-    }
-
-    /// Batch evaluate LAG function for multiple rows
-    /// This is significantly faster than calling get_offset_value for each row
-    pub fn evaluate_lag_batch(
-        &self,
-        visible_rows: &[usize],
-        column_name: &str,
-        offset: i64,
-    ) -> Result<Vec<DataValue>> {
-        let start = Instant::now();
-        let mut results = Vec::with_capacity(visible_rows.len());
-
-        // Validate column exists
-        let source_table = self.source.source();
-        let _ = source_table
-            .get_column_index(column_name)
-            .ok_or_else(|| anyhow!("Column '{}' not found", column_name))?;
-
-        for &row_idx in visible_rows {
-            // LAG uses negative offset internally
-            let value =
-                if let Some(val) = self.get_offset_value(row_idx, -(offset as i32), column_name) {
-                    val
-                } else {
-                    DataValue::Null
-                };
-            results.push(value);
-        }
-
-        debug!(
-            "evaluate_lag_batch: {} rows in {:.3}ms ({:.2}μs/row)",
-            visible_rows.len(),
-            start.elapsed().as_secs_f64() * 1000.0,
-            start.elapsed().as_micros() as f64 / visible_rows.len() as f64
-        );
-
-        Ok(results)
-    }
-
-    /// Batch evaluate LEAD function for multiple rows
-    pub fn evaluate_lead_batch(
-        &self,
-        visible_rows: &[usize],
-        column_name: &str,
-        offset: i64,
-    ) -> Result<Vec<DataValue>> {
-        let start = Instant::now();
-        let mut results = Vec::with_capacity(visible_rows.len());
-
-        // Validate column exists
-        let source_table = self.source.source();
-        let _ = source_table
-            .get_column_index(column_name)
-            .ok_or_else(|| anyhow!("Column '{}' not found", column_name))?;
-
-        for &row_idx in visible_rows {
-            // LEAD uses positive offset
-            let value =
-                if let Some(val) = self.get_offset_value(row_idx, offset as i32, column_name) {
-                    val
-                } else {
-                    DataValue::Null
-                };
-            results.push(value);
-        }
-
-        debug!(
-            "evaluate_lead_batch: {} rows in {:.3}ms ({:.2}μs/row)",
-            visible_rows.len(),
-            start.elapsed().as_secs_f64() * 1000.0,
-            start.elapsed().as_micros() as f64 / visible_rows.len() as f64
-        );
-
-        Ok(results)
     }
 
     /// Batch evaluate ROW_NUMBER function for multiple rows

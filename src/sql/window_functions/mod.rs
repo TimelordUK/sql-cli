@@ -13,6 +13,10 @@ use crate::sql::window_context::WindowContext;
 mod aggregates;
 use aggregates::*;
 
+// LAG/LEAD, NTH_VALUE and the distribution functions
+mod navigation;
+use navigation::*;
+
 /// Window function computation trait
 /// Each window function receives:
 /// - The window context (partitions, ordering, frames)
@@ -108,6 +112,14 @@ impl WindowFunctionRegistry {
         self.register(Box::new(WindowStdevFunction)); // Alias for STDDEV
         self.register(Box::new(WindowVarianceFunction));
         self.register(Box::new(WindowVarFunction)); // Alias for VARIANCE
+
+        // Navigation and distribution
+        self.register(Box::new(LagFunction));
+        self.register(Box::new(LeadFunction));
+        self.register(Box::new(NthValueFunction));
+        self.register(Box::new(NtileFunction));
+        self.register(Box::new(PercentRankFunction));
+        self.register(Box::new(CumeDistFunction));
 
         // Moving average and statistics
         self.register(Box::new(MovingAvgFunction));

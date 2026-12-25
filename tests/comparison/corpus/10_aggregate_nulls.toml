@@ -24,14 +24,12 @@ sql = "SELECT region, COUNT(*) AS n FROM international_sales WHERE region = 'Now
 id = "count_star_empty"
 data = "international_sales.csv"
 sql = "SELECT COUNT(*) AS n FROM international_sales WHERE region = 'Nowhere'"
-expect = "DIFFER"
-# P14. Returns 0 rows; standard SQL returns exactly one row containing 0.
+# P14, fixed 2026-12-25. Returned 0 rows; standard SQL returns exactly one row containing 0.
 
 [[case]]
 id = "sum_empty"
 data = "international_sales.csv"
 sql = "SELECT SUM(amount) AS total FROM international_sales WHERE region = 'Nowhere'"
-expect = "DIFFER"
 # P14, the NULL-returning half: one row containing NULL, not zero rows. COUNT
 # and SUM differ in the value they must produce, so both are pinned.
 
@@ -39,9 +37,14 @@ expect = "DIFFER"
 id = "min_max_empty"
 data = "international_sales.csv"
 sql = "SELECT MIN(amount) AS lo, MAX(amount) AS hi FROM international_sales WHERE region = 'Nowhere'"
-expect = "DIFFER"
 # P14, multi-aggregate form — the single output row must carry a NULL per
 # aggregate, so a fix that emits one row must fill every column.
+
+[[case]]
+id = "mixed_aggregates_and_constant_empty"
+data = "international_sales.csv"
+sql = "SELECT COUNT(*) AS n, 'x' AS k, SUM(amount) + 1 AS s, COALESCE(SUM(amount), 0) AS z, COUNT(DISTINCT region) AS d FROM international_sales WHERE region = 'Nowhere'"
+# P14 with the aggregates inside expressions and a constant beside them.
 
 # ---------------------------------------------------------------------------
 # NULL semantics. Uses null_edges.csv — see the fixture notes in 08_ordering.toml.
@@ -302,8 +305,7 @@ sql = "SELECT team, MODE(score) AS m FROM null_edges GROUP BY team ORDER BY team
 id = "max_mixed_int_float"
 data = "null_edges.csv"
 sql = "WITH t AS (SELECT 1 AS v UNION ALL SELECT 2.5 AS v UNION ALL SELECT 10 AS v) SELECT MAX(v) AS mx FROM t"
-expect = "DIFFER"
-# P47, found 2026-09-12 writing examples/countries.sql. One column holding both
+# P47, fixed 2026-12-25; found 2026-09-12 writing examples/countries.sql. One column holding both
 # Integer and Float values: MAX returns 2.5 because DataValue's derived
 # PartialOrd ranks the Float variant above Integer regardless of the numbers.
 # DuckDB returns 10. The table is irrelevant to the query - the literal CTE is
@@ -313,7 +315,6 @@ expect = "DIFFER"
 id = "min_mixed_int_float"
 data = "null_edges.csv"
 sql = "WITH t AS (SELECT 5 AS v UNION ALL SELECT 2.5 AS v UNION ALL SELECT 10 AS v) SELECT MIN(v) AS mn FROM t"
-expect = "DIFFER"
 # The mirror of the case above, and it needs the true minimum to BE the float:
 # we return 5 (an Integer beats any Float for MIN), DuckDB returns 2.5. With
 # the values of the MAX case this would pass for the wrong reason.
@@ -322,10 +323,16 @@ expect = "DIFFER"
 id = "max_mixed_int_float_from_csv"
 data = "countries.csv"
 sql = "SELECT MAX(area) AS mx FROM countries"
-expect = "DIFFER"
 # P47 as it is actually met. Three of the 250 areas carry decimals (Monaco
 # 2.02, US Minor Outlying Islands 34.2, Vatican City 0.44) and they appear late
 # in the file, so CSV type inference leaves the column mixed Integer/Float.
 # MAX(area) is then 34.2 instead of 17098242 - the largest country in the world
 # by a factor of half a million. Keep this alongside the literal-CTE cases: a
 # fix that only handles literals would leave this one wrong.
+
+[[case]]
+id = "group_by_key_not_selected"
+data = "null_edges.csv"
+sql = "SELECT MAX(score) AS hi FROM null_edges GROUP BY team"
+expect = "DIFFER"
+# P66. We return the key too: columns `team, hi` where DuckDB returns `hi`.

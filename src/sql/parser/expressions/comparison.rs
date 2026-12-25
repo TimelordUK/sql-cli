@@ -26,23 +26,13 @@ where
             "BETWEEN operator - parsing range bounds",
         );
 
-        parser.advance(); // consume BETWEEN
-        let lower = parser.parse_additive()?;
-        parser.consume(Token::And)?; // BETWEEN requires AND
-        let upper = parser.parse_additive()?;
-
-        let result = Ok(SqlExpression::Between {
-            expr: Box::new(left),
-            lower: Box::new(lower),
-            upper: Box::new(upper),
-        });
+        let result = parse_between_bounds(parser, left);
         trace_parse_exit("parse_comparison", &result);
         return result;
     }
 
-    // Handle NOT IN operator
+    // Handle NOT IN, NOT BETWEEN and NOT LIKE / NOT ILIKE
     if matches!(parser.current_token(), Token::Not) {
-        // Peek ahead to see if this is NOT IN
         parser.advance(); // consume NOT
         if matches!(parser.current_token(), Token::In) {
             debug!("NOT IN operator detected");
@@ -80,9 +70,20 @@ where
                 trace_parse_exit("parse_comparison", &result);
                 return result;
             }
-        } else {
-            return Err("Expected IN after NOT".to_string());
         }
+
+        // `x NOT LIKE y` is `NOT (x LIKE y)`, so NULL operands stay UNKNOWN
+        // under the NOT rather than needing a rule of their own (P32).
+        let positive = match parser.current_token() {
+            Token::Between => parse_between_bounds(parser, left)?,
+            Token::Like | Token::ILike => parse_binary_comparison(parser, left)?,
+            _ => return Err("Expected IN, BETWEEN or LIKE after NOT".to_string()),
+        };
+        let result = Ok(SqlExpression::Not {
+            expr: Box::new(positive),
+        });
+        trace_parse_exit("parse_comparison", &result);
+        return result;
     }
 
     // Handle IN operator (P29/P30).
@@ -147,20 +148,47 @@ where
             &format!("Comparison operator '{}' found", op),
         );
 
-        debug!(operator = %op, "Processing comparison operator");
-
-        parser.advance();
-        let right = parser.parse_additive()?;
-        left = SqlExpression::BinaryOp {
-            left: Box::new(left),
-            op,
-            right: Box::new(right),
-        };
+        left = parse_binary_comparison(parser, left)?;
     }
 
     let result = Ok(left);
     trace_parse_exit("parse_comparison", &result);
     result
+}
+
+/// Parse `BETWEEN lower AND upper`, with the parser on `BETWEEN`
+fn parse_between_bounds<P>(parser: &mut P, expr: SqlExpression) -> Result<SqlExpression, String>
+where
+    P: ParseComparison + ?Sized,
+{
+    parser.advance(); // consume BETWEEN
+    let lower = parser.parse_additive()?;
+    parser.consume(Token::And)?; // BETWEEN requires AND
+    let upper = parser.parse_additive()?;
+
+    Ok(SqlExpression::Between {
+        expr: Box::new(expr),
+        lower: Box::new(lower),
+        upper: Box::new(upper),
+    })
+}
+
+/// Parse `<operator> right`, with the parser on a comparison operator
+fn parse_binary_comparison<P>(parser: &mut P, left: SqlExpression) -> Result<SqlExpression, String>
+where
+    P: ParseComparison + ?Sized,
+{
+    let op = get_comparison_op(parser.current_token())
+        .ok_or_else(|| "Expected a comparison operator".to_string())?;
+    debug!(operator = %op, "Processing comparison operator");
+
+    parser.advance();
+    let right = parser.parse_additive()?;
+    Ok(SqlExpression::BinaryOp {
+        left: Box::new(left),
+        op,
+        right: Box::new(right),
+    })
 }
 
 /// Parse an expression that may contain IN operator

@@ -166,12 +166,7 @@ sql = "SELECT id, team, score FROM null_edges WHERE team = 'alpha' AND score IN 
 id = "not_like_pattern"
 data = "null_edges.csv"
 sql = "SELECT id FROM null_edges WHERE label NOT LIKE 'a%' ORDER BY id"
-expect = "GAP"
-# P32, found 2026-08-22 while verifying the P18/P19 fix against DuckDB. `NOT`
-# only accepts `IN` after it, so this is a parse error: "Expected IN after NOT".
-# Pre-existing — confirmed against main, unrelated to the three-valued-logic
-# work — and pinned here rather than fixed in that change, per the standing
-# rule that a divergence found while fixing something else gets its own entry.
+# P32, fixed 2026-12-25. `NOT` only accepted `IN` after it.
 #
 # Worth having as a case regardless of the parse gap: DuckDB returns ids
 # 1,3,4,7,8,9 — note it EXCLUDES the NULL-label rows (2,5,10,11,12), which is
@@ -184,6 +179,12 @@ expect = "GAP"
 # operand (both comparison sides, IN-list items, BETWEEN bounds) now resolves
 # through one `evaluate_operand_value`, and the literal-only reader that
 # answered NULL for any other shape is gone.
+
+[[case]]
+id = "not_between_with_nulls"
+data = "null_edges.csv"
+sql = "SELECT id FROM null_edges WHERE score NOT BETWEEN 25 AND 60 ORDER BY id"
+# P32's sibling: same parser arm.
 
 [[case]]
 id = "where_col_lt_col"
