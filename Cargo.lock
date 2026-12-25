@@ -2675,7 +2675,7 @@ dependencies = [
 
 [[package]]
 name = "sql-cli"
-version = "1.85.16"
+version = "1.85.17"
 dependencies = [
  "anyhow",
  "arboard",
