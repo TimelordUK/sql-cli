@@ -33,7 +33,21 @@ returns one row holding `0`; other aggregates give NULL.
 #### **An unknown window function is an error**
 It used to return a column of NULLs.
 
+#### **A grouped query outputs exactly its `SELECT` list**
+`GROUP BY` keys used to come first in the output whether or not they were
+selected. `SELECT MAX(x) AS hi, k ... GROUP BY k` now returns `hi, k`, and
+`SELECT MAX(x) AS hi ... GROUP BY k` returns only `hi`. **Anything reading
+grouped output by column position should be checked.**
+
+#### **An unknown column in a grouped query is an error**
+A misspelt `GROUP BY` key put every row in one NULL group, and a misspelt
+column inside a grouped aggregate gave NULLs. A key expression that fails on a
+row, such as a bad `CAST`, is now an error too.
+
 ### 🐛 Bug Fixes
+- In a grouped query, `ORDER BY 1` sorted by the grouping key instead of the
+  first selected column, and `DISTINCT` could fail to remove duplicates.
+- `x IN (SELECT MAX(y) FROM t GROUP BY z)` failed with "returned 2 columns".
 - `MIN`/`MAX` over a column mixing integers and decimals compared by type before
   value, so `MAX` could return the largest decimal instead of the largest number.
 - `STDDEV`, `VARIANCE`, `MOVING_AVG`, `PERCENT_CHANGE` and other window
