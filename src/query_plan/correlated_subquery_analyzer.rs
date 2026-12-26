@@ -199,13 +199,11 @@ impl CorrelatedSubqueryAnalyzer {
     /// Analyze WHERE clause for subqueries
     fn analyze_where_clause(&mut self, stmt: &SelectStatement, analysis: &mut CorrelationAnalysis) {
         if let Some(ref where_clause) = stmt.where_clause {
-            for condition in &where_clause.conditions {
-                self.analyze_expression_for_subqueries(
-                    &condition.expr,
-                    SubqueryLocation::WhereClause,
-                    analysis,
-                );
-            }
+            self.analyze_expression_for_subqueries(
+                &where_clause.expr,
+                SubqueryLocation::WhereClause,
+                analysis,
+            );
         }
     }
 
@@ -340,9 +338,7 @@ impl CorrelatedSubqueryAnalyzer {
         where_clause: &WhereClause,
         refs: &mut HashSet<String>,
     ) {
-        for condition in &where_clause.conditions {
-            self.collect_references_from_expr(&condition.expr, refs);
-        }
+        self.collect_references_from_expr(&where_clause.expr, refs);
     }
 
     /// Collect table references from expression
@@ -399,7 +395,7 @@ impl Default for CorrelatedSubqueryAnalyzer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sql::parser::ast::{Condition, QuoteStyle};
+    use crate::sql::parser::ast::QuoteStyle;
 
     #[test]
     fn test_non_correlated_scalar_subquery() {

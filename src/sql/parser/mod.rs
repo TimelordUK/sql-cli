@@ -15,9 +15,9 @@ pub mod web_cte_parser;
 
 // Re-export commonly used types for convenience
 pub use ast::{
-    Condition, JoinClause, JoinCondition, JoinOperator, JoinType, LogicalOp, OrderByColumn,
-    SelectItem, SelectStatement, SortDirection, SqlExpression, TableFunction, TableSource,
-    WhenBranch, WhereClause, WindowSpec, CTE,
+    JoinClause, JoinCondition, JoinOperator, JoinType, LogicalOp, OrderByColumn, SelectItem,
+    SelectStatement, SortDirection, SqlExpression, TableFunction, TableSource, WhenBranch,
+    WhereClause, WindowSpec, CTE,
 };
 
 pub use lexer::{Lexer, LexerMode, Token};

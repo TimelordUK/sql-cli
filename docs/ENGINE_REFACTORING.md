@@ -510,7 +510,7 @@ feature work**, and so we can tell the difference between "this is awkward" and
   type handling from the dead implementation to the live one is most of that fix.
 
 ### R13 — Two expression evaluators, every boolean operator implemented twice
-- **Status:** 🟡 IN PROGRESS — filed 2026-09-13 out of [P46](SQL_PARITY.md#p46);
+- **Status:** ✅ DONE 2026-12-26 — filed 2026-09-13 out of [P46](SQL_PARITY.md#p46);
   **slices 1 and 2 done 2026-09-13, slice 3 (with 3b) done 2026-09-14**, slice 4
   in progress (`BETWEEN`, `IN`, `NOT IN` delegated 2026-09-15; comparisons
   2026-09-18, closing P54; IS NULL and LIKE 2026-09-19, closing P55). Every
@@ -519,10 +519,10 @@ feature work**, and so we can tell the difference between "this is awkward" and
   OR / NOT / CASE, one truth rule — closing P61 and P62, deciding D4): WHERE
   evaluates nothing itself any more. **Slice 6 (the last) begun 2026-10-03**:
   pinned, then HAVING and `IIF` moved onto the one truth rule (P62 finished),
-  then JOIN's comparison onto the predicate layer (P52 closed). Only 6d —
-  retiring the WHERE evaluator — remains.
-  **The active workstream:** parity fixes that touch expression evaluation land
-  as slices of this entry, not as patches.
+  then JOIN's comparison onto the predicate layer (P52 closed). **6d, the end
+  (2026-12-26):** `RecursiveWhereEvaluator` is gone. `ArithmeticEvaluator` is
+  the only expression evaluator, so a parity fix to an operator is now made
+  once, there.
 - **Where:** `src/data/arithmetic_evaluator.rs` (`ArithmeticEvaluator`, value →
   `DataValue`, 1.8k lines) and `src/data/recursive_where_evaluator.rs`
   (`RecursiveWhereEvaluator`, predicate → `Trilean`, 1.6k lines). Callers in
@@ -912,9 +912,17 @@ feature work**, and so we can tell the difference between "this is awkward" and
      - 6c ✅ P52 (2026-10-03): the nested loop compares through the
        predicate layer; the hash path never indexes a NULL key. Six of the
        seven join cases moved; the seventh is held by P63 (found here).
-     - 6d `WhereClause`'s connector list → `BinaryOp AND`; the adapter folds
-       into the row filter and `RecursiveWhereEvaluator` goes. Parity
-       byte-identical. R13 closes.
+     - 6d ✅ (2026-12-26) `WhereClause` is one `expr`: QUALIFY builds a
+       `BinaryOp AND` over the existing WHERE, and the condition list and its
+       connectors are gone. The adapter folded into the row filter in
+       `query_engine.rs`, over `ArithmeticEvaluator::evaluate_predicate`, which
+       HAVING and CASE use too. What stays WHERE's own is the window guard
+       (P15), in `src/data/where_predicate.rs` with the per-row `Trilean` tests;
+       it now runs once per query rather than once per row. Parity report
+       byte-identical at both commits. One visible change, towards correct:
+       `InOperatorLifter` only lifts an `IN` that is the whole predicate, so
+       with a QUALIFY present it no longer adds its `__expr_N` column to
+       `SELECT *` — see [P68](SQL_PARITY.md#p68) for the leak itself.
 - **Explicitly not in scope:** window evaluation (`BatchWindowEvaluator`),
   aggregate registries ([R12](#r12)), correlated scoping ([R7](#r7) /
   [P3](SQL_PARITY.md#p3), [P49](SQL_PARITY.md#p49)). And [P15](SQL_PARITY.md#p15)
@@ -1020,7 +1028,7 @@ R8 legacy WHERE ──── independent; stage 2 is self-contained, do it in a 
 R10 Trilean ──────── DONE; closed P18/P19 (parity 125 → 129)
 R11 ORDER BY resolver ─ independent; small, but a behaviour change — wants its own parity run; now slice 3 of R14
 R12 aggregate registries ─ independent; step 1 is a provable no-op, do it before the next aggregate fix
-R13 one evaluator ─── ACTIVE from 2026-09-13; slices 1 (pin), 2 (3VL), 3 (construction + case mode) DONE; 4 operators DONE (BETWEEN/IN, comparisons, IS NULL, LIKE); 5 (method calls) DONE; 4 tail (AND/OR/NOT/CASE, D4) DONE 2026-10-01 → 6 (6a pin, 6b HAVING/IIF, 6c P52 joins DONE 2026-10-03 → 6d retire WHERE evaluator)
+R13 one evaluator ─── DONE 2026-12-26; slices 1 (pin), 2 (3VL), 3 (construction + case mode) DONE; 4 operators DONE (BETWEEN/IN, comparisons, IS NULL, LIKE); 5 (method calls) DONE; 4 tail (AND/OR/NOT/CASE, D4) DONE 2026-10-01 → 6 (6a pin, 6b HAVING/IIF, 6c P52 joins DONE 2026-10-03, 6d retire WHERE evaluator DONE 2026-12-26)
 R14 one column resolver ─ after R13; slice 1 (pin) any time → 2 (stop flattening ColumnRef; P58 join) → 3 (converge copies, absorbs R11) → 4 (P49/P60 strictness) ──→ feeds P3 scope spine
 ```
 
@@ -1072,3 +1080,4 @@ AGREE count — which makes it safe to land well before the semantics change.
 | 2026-10-03 | R13 slice 6, HAVING and `IIF`: both onto `Trilean::from_value`, finishing P62 — exactly the 15 pinned entries and two HAVING cases moved, 190 → **191 AGREE** / 229. Three uncalled join methods deleted (264 lines), report byte-identical | — |
 | 2026-10-03 | R5 reopened as a workstream: rustc already names ~30 dead items (inventoried by area), invisible in the warning noise; four slices — harvest rustc's list, coverage pass for `pub` code, `pub(crate)`, lints in CI | — |
 | 2026-10-03 | R13 slice 6, JOIN: nested loop onto `compare_trilean`, hash path never indexes a NULL key — closes P52, 191 → **197 AGREE** / 230. Uncovered P63 (single-condition RIGHT JOIN swaps `a.*`/`b.*`, pre-existing, outside R13), pinned | — |
+| 2026-12-26 | R13 slice 6d, closing R13: `WhereClause` is a single expression (QUALIFY merges as `BinaryOp AND`), `RecursiveWhereEvaluator` deleted, `evaluate_predicate` the one way a clause reads a truth value. Parity byte-identical at 229 AGREE / 252. P68 filed (`__expr_N` leaks into `SELECT *`) | — |

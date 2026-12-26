@@ -51,7 +51,7 @@
 //! ```
 
 use crate::query_plan::pipeline::ASTTransformer;
-use crate::sql::parser::ast::{Condition, LogicalOp, SelectStatement, WhereClause};
+use crate::sql::parser::ast::{SelectStatement, SqlExpression, WhereClause};
 use anyhow::Result;
 use tracing::debug;
 
@@ -89,33 +89,17 @@ impl ASTTransformer for QualifyToWhereTransformer {
 
         debug!("Converting QUALIFY clause to WHERE");
 
-        // If there's already a WHERE clause, combine them with AND
-        if let Some(mut where_clause) = stmt.where_clause.take() {
-            debug!("Combining QUALIFY with existing WHERE using AND");
-
-            // Add AND connector to the last condition in existing WHERE
-            if let Some(last_condition) = where_clause.conditions.last_mut() {
-                last_condition.connector = Some(LogicalOp::And);
-            }
-
-            // Add the QUALIFY expression as a new condition
-            where_clause.conditions.push(Condition {
-                expr: qualify_expr,
-                connector: None,
-            });
-
-            stmt.where_clause = Some(where_clause);
-        } else {
-            // No existing WHERE clause, create new one
-            debug!("Creating new WHERE clause from QUALIFY");
-
-            stmt.where_clause = Some(WhereClause {
-                conditions: vec![Condition {
-                    expr: qualify_expr,
-                    connector: None,
-                }],
-            });
-        }
+        // An existing WHERE becomes the left side of an AND, whole: an OR at its
+        // top must not capture the QUALIFY predicate.
+        let expr = match stmt.where_clause.take() {
+            Some(where_clause) => SqlExpression::BinaryOp {
+                left: Box::new(where_clause.expr),
+                op: "AND".to_string(),
+                right: Box::new(qualify_expr),
+            },
+            None => qualify_expr,
+        };
+        stmt.where_clause = Some(WhereClause { expr });
 
         Ok(stmt)
     }
@@ -124,7 +108,8 @@ impl ASTTransformer for QualifyToWhereTransformer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sql::parser::ast::{ColumnRef, QuoteStyle, SqlExpression};
+    use crate::sql::parser::ast::ColumnRef;
+    use crate::sql::recursive_parser::Parser;
 
     #[test]
     fn test_qualify_to_where_simple() {
@@ -147,7 +132,10 @@ mod tests {
         assert!(result.where_clause.is_some());
 
         let where_clause = result.where_clause.unwrap();
-        assert_eq!(where_clause.conditions.len(), 1);
+        assert!(matches!(
+            where_clause.expr,
+            SqlExpression::BinaryOp { ref op, .. } if op == "<="
+        ));
     }
 
     #[test]
@@ -156,16 +144,13 @@ mod tests {
 
         // Add existing WHERE: region = 'North'
         stmt.where_clause = Some(WhereClause {
-            conditions: vec![Condition {
-                expr: SqlExpression::BinaryOp {
-                    left: Box::new(SqlExpression::Column(ColumnRef::unquoted(
-                        "region".to_string(),
-                    ))),
-                    op: "=".to_string(),
-                    right: Box::new(SqlExpression::StringLiteral("North".to_string())),
-                },
-                connector: None,
-            }],
+            expr: SqlExpression::BinaryOp {
+                left: Box::new(SqlExpression::Column(ColumnRef::unquoted(
+                    "region".to_string(),
+                ))),
+                op: "=".to_string(),
+                right: Box::new(SqlExpression::StringLiteral("North".to_string())),
+            },
         });
 
         // Add QUALIFY: rn <= 3
@@ -181,12 +166,34 @@ mod tests {
         // QUALIFY should be None
         assert!(result.qualify.is_none());
 
-        // WHERE should have 2 conditions connected by AND
+        // WHERE should be the two predicates under one AND
         let where_clause = result.where_clause.unwrap();
-        assert_eq!(where_clause.conditions.len(), 2);
-        assert!(matches!(
-            where_clause.conditions[0].connector,
-            Some(LogicalOp::And)
-        ));
+        assert_eq!(operators(&where_clause.expr), ("=", "AND", "<="));
+    }
+
+    #[test]
+    fn an_or_in_the_existing_where_stays_whole_under_the_and() {
+        // `(a OR b) AND q`, not `a OR (b AND q)`.
+        let stmt = Parser::new("SELECT * FROM t WHERE a = 1 OR b = 2 QUALIFY rn <= 3")
+            .parse()
+            .expect("query should parse");
+
+        let result = QualifyToWhereTransformer::new().transform(stmt).unwrap();
+
+        let where_clause = result.where_clause.unwrap();
+        assert_eq!(operators(&where_clause.expr), ("OR", "AND", "<="));
+    }
+
+    /// The operators of `(_ left _) root (_ right _)`, as `(left, root, right)`.
+    fn operators(expr: &SqlExpression) -> (&str, &str, &str) {
+        match expr {
+            SqlExpression::BinaryOp { left, op, right } => match (&**left, &**right) {
+                (SqlExpression::BinaryOp { op: l, .. }, SqlExpression::BinaryOp { op: r, .. }) => {
+                    (l, op, r)
+                }
+                other => panic!("expected two predicates, got {other:?}"),
+            },
+            other => panic!("expected a BinaryOp, got {other:?}"),
+        }
     }
 }

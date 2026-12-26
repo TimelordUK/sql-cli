@@ -1,4 +1,4 @@
-use sql_cli::data::recursive_where_evaluator::RecursiveWhereEvaluator;
+use sql_cli::data::arithmetic_evaluator::ArithmeticEvaluator;
 use sql_cli::datatable::{DataColumn, DataRow, DataTable, DataValue};
 use sql_cli::recursive_parser::Parser;
 
@@ -55,75 +55,135 @@ fn create_test_table() -> DataTable {
 #[test]
 fn test_trim_method() {
     let table = create_test_table();
-    let mut evaluator = RecursiveWhereEvaluator::new(&table);
+    let mut evaluator = ArithmeticEvaluator::new(&table);
 
     // Test Trim() = 'derivatives' - should match row 0 after trimming
     let mut parser = Parser::new("SELECT * FROM test WHERE book.Trim() = 'derivatives'");
     let statement = parser.parse().expect("Failed to parse");
     let where_clause = statement.where_clause.expect("Expected WHERE clause");
 
-    assert!(evaluator.evaluate(&where_clause, 0).unwrap().is_true()); // "  derivatives  " -> "derivatives"
-    assert!(evaluator.evaluate(&where_clause, 1).unwrap().is_false()); // "  equity trading" -> "equity trading"
-    assert!(evaluator.evaluate(&where_clause, 2).unwrap().is_false()); // "FX  " -> "FX"
-    assert!(evaluator.evaluate(&where_clause, 3).unwrap().is_false()); // "bonds" -> "bonds"
-    assert!(evaluator.evaluate(&where_clause, 4).unwrap().is_false()); // "   " -> ""
+    assert!(evaluator
+        .evaluate_predicate(&where_clause.expr, 0)
+        .unwrap()
+        .is_true()); // "  derivatives  " -> "derivatives"
+    assert!(evaluator
+        .evaluate_predicate(&where_clause.expr, 1)
+        .unwrap()
+        .is_false()); // "  equity trading" -> "equity trading"
+    assert!(evaluator
+        .evaluate_predicate(&where_clause.expr, 2)
+        .unwrap()
+        .is_false()); // "FX  " -> "FX"
+    assert!(evaluator
+        .evaluate_predicate(&where_clause.expr, 3)
+        .unwrap()
+        .is_false()); // "bonds" -> "bonds"
+    assert!(evaluator
+        .evaluate_predicate(&where_clause.expr, 4)
+        .unwrap()
+        .is_false()); // "   " -> ""
 }
 
 #[test]
 fn test_trimstart_method() {
     let table = create_test_table();
-    let mut evaluator = RecursiveWhereEvaluator::new(&table);
+    let mut evaluator = ArithmeticEvaluator::new(&table);
 
     // Test TrimStart() = 'equity trading' - should match row 1 after trimming start
     let mut parser = Parser::new("SELECT * FROM test WHERE book.TrimStart() = 'equity trading'");
     let statement = parser.parse().expect("Failed to parse");
     let where_clause = statement.where_clause.expect("Expected WHERE clause");
 
-    assert!(evaluator.evaluate(&where_clause, 0).unwrap().is_false()); // "  derivatives  " -> "derivatives  "
-    assert!(evaluator.evaluate(&where_clause, 1).unwrap().is_true()); // "  equity trading" -> "equity trading"
-    assert!(evaluator.evaluate(&where_clause, 2).unwrap().is_false()); // "FX  " -> "FX  "
-    assert!(evaluator.evaluate(&where_clause, 3).unwrap().is_false()); // "bonds" -> "bonds"
-    assert!(evaluator.evaluate(&where_clause, 4).unwrap().is_false()); // "   " -> ""
+    assert!(evaluator
+        .evaluate_predicate(&where_clause.expr, 0)
+        .unwrap()
+        .is_false()); // "  derivatives  " -> "derivatives  "
+    assert!(evaluator
+        .evaluate_predicate(&where_clause.expr, 1)
+        .unwrap()
+        .is_true()); // "  equity trading" -> "equity trading"
+    assert!(evaluator
+        .evaluate_predicate(&where_clause.expr, 2)
+        .unwrap()
+        .is_false()); // "FX  " -> "FX  "
+    assert!(evaluator
+        .evaluate_predicate(&where_clause.expr, 3)
+        .unwrap()
+        .is_false()); // "bonds" -> "bonds"
+    assert!(evaluator
+        .evaluate_predicate(&where_clause.expr, 4)
+        .unwrap()
+        .is_false()); // "   " -> ""
 }
 
 #[test]
 fn test_trimend_method() {
     let table = create_test_table();
-    let mut evaluator = RecursiveWhereEvaluator::new(&table);
+    let mut evaluator = ArithmeticEvaluator::new(&table);
 
     // Test TrimEnd() = 'FX' - should match row 2 after trimming end
     let mut parser = Parser::new("SELECT * FROM test WHERE book.TrimEnd() = 'FX'");
     let statement = parser.parse().expect("Failed to parse");
     let where_clause = statement.where_clause.expect("Expected WHERE clause");
 
-    assert!(evaluator.evaluate(&where_clause, 0).unwrap().is_false()); // "  derivatives  " -> "  derivatives"
-    assert!(evaluator.evaluate(&where_clause, 1).unwrap().is_false()); // "  equity trading" -> "  equity trading"
-    assert!(evaluator.evaluate(&where_clause, 2).unwrap().is_true()); // "FX  " -> "FX"
-    assert!(evaluator.evaluate(&where_clause, 3).unwrap().is_false()); // "bonds" -> "bonds"
-    assert!(evaluator.evaluate(&where_clause, 4).unwrap().is_false()); // "   " -> "   " (TrimEnd leaves leading spaces)
+    assert!(evaluator
+        .evaluate_predicate(&where_clause.expr, 0)
+        .unwrap()
+        .is_false()); // "  derivatives  " -> "  derivatives"
+    assert!(evaluator
+        .evaluate_predicate(&where_clause.expr, 1)
+        .unwrap()
+        .is_false()); // "  equity trading" -> "  equity trading"
+    assert!(evaluator
+        .evaluate_predicate(&where_clause.expr, 2)
+        .unwrap()
+        .is_true()); // "FX  " -> "FX"
+    assert!(evaluator
+        .evaluate_predicate(&where_clause.expr, 3)
+        .unwrap()
+        .is_false()); // "bonds" -> "bonds"
+    assert!(evaluator
+        .evaluate_predicate(&where_clause.expr, 4)
+        .unwrap()
+        .is_false()); // "   " -> "   " (TrimEnd leaves leading spaces)
 }
 
 #[test]
 fn test_trim_empty_string() {
     let table = create_test_table();
-    let mut evaluator = RecursiveWhereEvaluator::new(&table);
+    let mut evaluator = ArithmeticEvaluator::new(&table);
 
     // Test Trim() = '' - should match row 4 which has only spaces
     let mut parser = Parser::new("SELECT * FROM test WHERE book.Trim() = ''");
     let statement = parser.parse().expect("Failed to parse");
     let where_clause = statement.where_clause.expect("Expected WHERE clause");
 
-    assert!(evaluator.evaluate(&where_clause, 0).unwrap().is_false()); // "  derivatives  " -> "derivatives"
-    assert!(evaluator.evaluate(&where_clause, 1).unwrap().is_false()); // "  equity trading" -> "equity trading"
-    assert!(evaluator.evaluate(&where_clause, 2).unwrap().is_false()); // "FX  " -> "FX"
-    assert!(evaluator.evaluate(&where_clause, 3).unwrap().is_false()); // "bonds" -> "bonds"
-    assert!(evaluator.evaluate(&where_clause, 4).unwrap().is_true()); // "   " -> ""
+    assert!(evaluator
+        .evaluate_predicate(&where_clause.expr, 0)
+        .unwrap()
+        .is_false()); // "  derivatives  " -> "derivatives"
+    assert!(evaluator
+        .evaluate_predicate(&where_clause.expr, 1)
+        .unwrap()
+        .is_false()); // "  equity trading" -> "equity trading"
+    assert!(evaluator
+        .evaluate_predicate(&where_clause.expr, 2)
+        .unwrap()
+        .is_false()); // "FX  " -> "FX"
+    assert!(evaluator
+        .evaluate_predicate(&where_clause.expr, 3)
+        .unwrap()
+        .is_false()); // "bonds" -> "bonds"
+    assert!(evaluator
+        .evaluate_predicate(&where_clause.expr, 4)
+        .unwrap()
+        .is_true()); // "   " -> ""
 }
 
 #[test]
 fn test_trim_with_startswith() {
     let table = create_test_table();
-    let mut evaluator = RecursiveWhereEvaluator::new(&table);
+    let mut evaluator = ArithmeticEvaluator::new(&table);
 
     // Test combining Trim() with StartsWith
     let mut parser = Parser::new("SELECT * FROM test WHERE book.Trim().StartsWith('equity')");
@@ -139,7 +199,7 @@ fn test_trim_with_startswith() {
 #[test]
 fn test_trim_preserves_internal_spaces() {
     let table = create_test_table();
-    let mut evaluator = RecursiveWhereEvaluator::new(&table);
+    let mut evaluator = ArithmeticEvaluator::new(&table);
 
     // Verify that Trim only removes leading/trailing spaces, not internal ones
     let mut parser = Parser::new("SELECT * FROM test WHERE book.TrimStart() = 'equity trading'");
@@ -147,5 +207,8 @@ fn test_trim_preserves_internal_spaces() {
     let where_clause = statement.where_clause.expect("Expected WHERE clause");
 
     // "  equity trading" should become "equity trading" (with space preserved between words)
-    assert!(evaluator.evaluate(&where_clause, 1).unwrap().is_true());
+    assert!(evaluator
+        .evaluate_predicate(&where_clause.expr, 1)
+        .unwrap()
+        .is_true());
 }

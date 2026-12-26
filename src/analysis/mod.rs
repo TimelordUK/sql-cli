@@ -203,14 +203,9 @@ pub fn analyze_query(ast: &SelectStatement, _sql: &str) -> QueryAnalysis {
     if let Some(ref where_clause) = ast.where_clause {
         let mut columns = vec![];
         // TODO: Extract column references from WHERE conditions
-        for condition in &where_clause.conditions {
-            // Extract column names from condition.expr
-            // This is simplified - full implementation would walk the expression tree
-            if let Some(col) = extract_column_from_expr(&condition.expr) {
-                if !columns.contains(&col) {
-                    columns.push(col);
-                }
-            }
+        // This is simplified - full implementation would walk the expression tree
+        if let Some(col) = extract_column_from_expr(&where_clause.expr) {
+            columns.push(col);
         }
 
         analysis.where_clause = Some(WhereClauseInfo {
@@ -549,26 +544,7 @@ fn format_select_statement(stmt: &SelectStatement) -> String {
     // WHERE
     if let Some(ref where_clause) = stmt.where_clause {
         parts.push("WHERE".to_string());
-        for (i, condition) in where_clause.conditions.iter().enumerate() {
-            let connector = if i > 0 {
-                condition
-                    .connector
-                    .as_ref()
-                    .map(|op| match op {
-                        crate::sql::parser::ast::LogicalOp::And => "AND",
-                        crate::sql::parser::ast::LogicalOp::Or => "OR",
-                    })
-                    .unwrap_or("AND")
-            } else {
-                ""
-            };
-            let expr_str = format_expr(&condition.expr);
-            if i == 0 {
-                parts.push(format!("  {}", expr_str));
-            } else {
-                parts.push(format!("  {} {}", connector, expr_str));
-            }
-        }
+        parts.push(format!("  {}", format_expr(&where_clause.expr)));
     }
 
     // LIMIT

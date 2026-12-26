@@ -9,7 +9,6 @@ use crate::data::arithmetic_evaluator::ArithmeticEvaluator;
 use crate::data::data_view::DataView;
 use crate::data::datatable::{DataColumn, DataRow, DataTable, DataValue};
 use crate::data::query_engine::QueryEngine;
-use crate::data::trilean::Trilean;
 use crate::sql::aggregates::contains_aggregate;
 use crate::sql::parser::ast::{SelectItem, SqlExpression};
 use crate::sql::parser::walk::visit_all;
@@ -220,12 +219,11 @@ impl GroupByExpressions for QueryEngine {
                 // Evaluate HAVING expression
                 let mut evaluator =
                     ArithmeticEvaluator::new(&temp_table).with_case_insensitive(case_insensitive);
-                let having_result = evaluator.evaluate(having_expr, 0)?;
 
                 // Skip this group unless the condition is TRUE: FALSE and
                 // UNKNOWN both drop it. The value is read with the one truth
                 // rule, so text that is no boolean is an error (D4).
-                if !Trilean::from_value(&having_result)?.is_true() {
+                if !evaluator.evaluate_predicate(having_expr, 0)?.is_true() {
                     groups_filtered += 1;
                     having_time += having_start.elapsed();
                     continue;

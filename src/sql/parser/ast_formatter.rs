@@ -153,7 +153,7 @@ impl<'a> AstFormatter<'a> {
         if let Some(ref where_clause) = stmt.where_clause {
             writeln!(&mut result).unwrap();
             write!(&mut result, "{}{}", indent, self.keyword("WHERE")).unwrap();
-            self.format_where_clause(&mut result, where_clause, indent_level);
+            self.format_where_clause(&mut result, where_clause);
         }
 
         // GROUP BY clause
@@ -1051,35 +1051,8 @@ impl<'a> AstFormatter<'a> {
         }
     }
 
-    fn format_where_clause(
-        &self,
-        result: &mut String,
-        where_clause: &WhereClause,
-        indent_level: usize,
-    ) {
-        let needs_multiline = where_clause.conditions.len() > 1;
-
-        if needs_multiline {
-            writeln!(result).unwrap();
-            let indent = self.indent(indent_level + 1);
-            for (i, condition) in where_clause.conditions.iter().enumerate() {
-                if i > 0 {
-                    if let Some(ref connector) = where_clause.conditions[i - 1].connector {
-                        let connector_str = match connector {
-                            LogicalOp::And => self.keyword("AND"),
-                            LogicalOp::Or => self.keyword("OR"),
-                        };
-                        writeln!(result).unwrap();
-                        write!(result, "{}{} ", indent, connector_str).unwrap();
-                    }
-                } else {
-                    write!(result, "{}", indent).unwrap();
-                }
-                write!(result, "{}", self.format_expression(&condition.expr)).unwrap();
-            }
-        } else if let Some(condition) = where_clause.conditions.first() {
-            write!(result, " {}", self.format_expression(&condition.expr)).unwrap();
-        }
+    fn format_where_clause(&self, result: &mut String, where_clause: &WhereClause) {
+        write!(result, " {}", self.format_expression(&where_clause.expr)).unwrap();
     }
 
     fn format_frame_bound(&self, bound: &FrameBound) -> String {

@@ -97,14 +97,15 @@ Suggested fix order, by silent blast radius:
 | ~~9d~~ | ~~[P37](#p37) window in `WHERE` returns 0 rows~~ | ✅ **Fixed 2026-09-05** — corpus count unchanged, and that is the finding: the case is `OURS_ONLY` before *and* after, so the harness cannot see this fix or a future regression of it (first entry of that kind — the regression test is a Rust module). The filed root cause was wrong: `ExpressionLifter` *does* lift from `WHERE`. The real defect was one arm in the WHERE evaluator answering FALSE for any bare value used as a predicate — `WHERE true` returned zero rows too. It did **not** close [P15](#p15), which needs the opposite change |
 | ~~9e~~ | ~~[P41](#p41) `MODE` tie-break is random per run~~ | ✅ **Fixed 2026-09-06** — 152 → **156 AGREE** (four new cases). Small, as predicted, but not where it was filed: the named `ModeState` was a *shadowed* implementation and fixing it moved nothing. Reference does specify a rule and it is **first-occurrence**, not the "smallest value wins" this row proposed. Unblocked both example files, now FORMAL. Spun off [P42](#p42), [P43](#p43), [R12](ENGINE_REFACTORING.md#r12) |
 | ~~9g~~ | ~~[P46](#p46) column-vs-column `WHERE` returns 0 rows~~ | ✅ **Fixed 2026-09-13** — 157 → **168 AGREE**. Wider than filed: *every* non-literal right-hand operand read as NULL (comparisons, `IN` items, `BETWEEN` bounds), and a literal on the left errored (`WHERE 1=0`). One resolver for all operands closed it. Did **not** need [P48](#p48) alongside, as this row predicted — the fix kept the comparison in the WHERE evaluator. Spun off [P49](#p49) (correlated outer refs bind to the inner table), accepted knowingly |
-| **NEXT** | [R13](ENGINE_REFACTORING.md#r13) one expression evaluator — **the active workstream from 2026-09-13** | **Slices 1–2 done 2026-09-13** (value evaluator three-valued, 168 → 174 AGREE, closed P48/P50); **slice 3 done 2026-09-14** (one construction path; case-insensitive mode now honoured outside WHERE, parity unmoved); **slice 4 in progress** (WHERE arms delegate, one operator per commit: BETWEEN/IN 2026-09-15, comparisons 2026-09-18 closing [P54](#p54), IS NULL and LIKE 2026-09-19 closing [P55](#p55), 175 → 179 AGREE; every WHERE operator now delegates; **finished 2026-10-01** with AND/OR/NOT/CASE, closing [P61](#p61) and [P62](#p62) under [D4](#d4), 183 → 186 AGREE); slice 5 (method calls) done 2026-09-26; slice 6 in progress (2026-10-03: pin, then HAVING and `IIF` onto the one truth rule, finishing P62, then JOIN NULL keys, closing [P52](#p52), 191 → 197 AGREE; retiring the WHERE evaluator left). Not a finding but the reason several are cheap to fix only once. WHERE and the value evaluator implement every boolean operator separately with different NULL rules, so the same predicate answers differently in WHERE, HAVING, SELECT and JOIN ON. **Working rule:** a parity fix that touches expression evaluation lands as an R13 slice, not a patch. [P52](#p52) (NULL join keys) is slice 6 |
+| ~~done~~ | ~~[R13](ENGINE_REFACTORING.md#r13) one expression evaluator~~ | ✅ **Done 2026-12-26** — 168 → 197 AGREE across its slices, closing P48, P50, P52, P54–P57, P61 and P62; the last slice (6d) retired the WHERE evaluator with parity unmoved. An operator fix is now made once, in `ArithmeticEvaluator` |
 | ~~beside R13~~ | ~~[P63](#p63) single-condition `RIGHT JOIN` swaps `a.*` and `b.*`~~ | ✅ **Fixed 2026-10-10** — 197 → **202 AGREE**. A `hash_join_right` sharing P8's column layout; the fix's own test found [P64](#p64) (the hash path routed operands by position, not alias — INNER and LEFT too), closed in the same PR |
 | then | [P58](#p58) JOIN ON half | A resolver fix — take it as the first slice of [R14](ENGINE_REFACTORING.md#r14) rather than a patch. [P59](#p59) (quoted alias) rides along if convenient |
 | ~~beside R13~~ | ~~[P47](#p47) `MIN`/`MAX` ranked by type~~, ~~[P14](#p14)~~, ~~[P23](#p23)~~, ~~[P22](#p22)~~, ~~[P32](#p32)~~ | ✅ **Fixed 2026-12-25** — 202 → **222 AGREE** (12 fixed, 8 new AGREE cases). None touches expression evaluation, so they went as one PR. Probing P22 found [P65](#p65), the wider defect behind it, fixed in the same change |
 | ~~beside R13~~ | ~~[P66](#p66) grouped output is not the SELECT list~~, ~~[P60](#p60) unknown `GROUP BY` column~~ | ✅ **Fixed 2026-12-25** — 222 → **229 AGREE**. One cause: the grouped table was built as keys plus aggregates and never matched to the SELECT list. Spun off [P67](#p67) |
-| then | [P20](#p20) `\|\|` with NULL | Decision already taken, but it is an operator in the value evaluator, so it lands as an R13 slice |
+| then | [P20](#p20) `\|\|` with NULL | Decision already taken, but it is an operator in the value evaluator, so it is one fix now that R13 is done |
 | 9f | [P42](#p42) `MODE` is numeric-only | Companion to [R12](ENGINE_REFACTORING.md#r12), and cheap if taken with it: the shadowed implementation already handles non-numerics and preserves type, so the fix is largely to stop the live path throwing away what it knows. Also buys the corpus its clearest tie-break case |
 | 10 | [P25](#p25), [P26](#p26), [P15](#p15), [P38](#p38), [P67](#p67) | Hard errors — visible, so less urgent than any of the above |
+| 10 | [P68](#p68) `__expr_1` in `SELECT *` | Silent, but an extra column rather than a wrong value |
 | 10b | [P39](#p39) `x/0` errors, voiding the whole statement | Hard error like row 10, but the only one whose blast radius is the *query* rather than the cell. Settle the four inconsistent call sites as one decision; it currently has no live probe (see the entry) |
 | 11 | [P35](#p35), [P36](#p36), [P43](#p43) | Not parity obligations — a DuckDB extension, a naming difference, and a `RANGE` endpoint convention. Decide *whether*, not just when. P43 is the one with a migration cost attached, so it wants deciding before it accumulates more callers |
 | 12 | [P40](#p40) a generator's args can't reference columns | Hard error and loudly signposted, so last by blast radius. **Piece 1 (the message) shipped 2026-09-06** after it misdirected a second investigation; pieces 2 (resolve args against the real table) and 3 (row-wise explode) remain, and the explode feature still waits on the `UNNEST` decision |
@@ -2909,6 +2910,23 @@ out of date.
   grouping, as [P16](#p16) did for ORDER BY; treat a constant as grouped in
   `plan_output` (`src/data/group_by_expressions.rs`).
 - **Found:** 2026-12-25, fixing [P66](#p66).
+
+---
+
+### P68 — `IN` over an expression adds an internal column to `SELECT *`
+- **Status:** 🔴 OPEN — silent, an extra output column
+- **Corpus:** none yet.
+- **Observed:** `SELECT * FROM t WHERE LOWER(region) IN ('east')` outputs
+  `id, region, amt, __expr_1`. Same for `NOT IN` and any non-column left side.
+- **Cause:** `InOperatorLifter` rewrites the query to read from a CTE of
+  `*, LOWER(region) AS __expr_1`, and `SELECT *` then expands over the CTE. It
+  only fires when the `IN` is the *whole* WHERE, so adding `AND 1 = 1` — or,
+  since R13 slice 6d, a QUALIFY — makes the column disappear.
+- **Fix direction:** probably delete the lifter. The evaluator has handled an
+  expression on the left of `IN` since [P46](#p46), and does so already whenever
+  the lifter does not fire. Check the speed of a long list first, which is what
+  its description claims to be for.
+- **Found:** 2026-12-26, checking R13 slice 6d for behaviour changes.
 
 ---
 

@@ -161,18 +161,12 @@ impl WhereAliasExpander {
         where_clause: &mut crate::sql::parser::ast::WhereClause,
         aliases: &HashMap<String, SqlExpression>,
     ) -> bool {
-        let mut any_expanded = false;
-
-        for condition in &mut where_clause.conditions {
-            let (new_expr, expanded) = Self::expand_expression(&condition.expr, aliases);
-            if expanded {
-                condition.expr = new_expr;
-                any_expanded = true;
-                self.expansions += 1;
-            }
+        let (new_expr, expanded) = Self::expand_expression(&where_clause.expr, aliases);
+        if expanded {
+            where_clause.expr = new_expr;
+            self.expansions += 1;
         }
-
-        any_expanded
+        expanded
     }
 }
 
@@ -229,7 +223,7 @@ impl ASTTransformer for WhereAliasExpander {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sql::parser::ast::{ColumnRef, Condition, QuoteStyle, WhereClause};
+    use crate::sql::parser::ast::{ColumnRef, QuoteStyle, WhereClause};
 
     #[test]
     fn test_extract_aliases() {
@@ -337,16 +331,13 @@ mod tests {
                 trailing_comment: None,
             }],
             where_clause: Some(WhereClause {
-                conditions: vec![Condition {
-                    expr: SqlExpression::BinaryOp {
-                        left: Box::new(SqlExpression::Column(ColumnRef::unquoted(
-                            "double_a".to_string(),
-                        ))),
-                        op: ">".to_string(),
-                        right: Box::new(SqlExpression::NumberLiteral("10".to_string())),
-                    },
-                    connector: None,
-                }],
+                expr: SqlExpression::BinaryOp {
+                    left: Box::new(SqlExpression::Column(ColumnRef::unquoted(
+                        "double_a".to_string(),
+                    ))),
+                    op: ">".to_string(),
+                    right: Box::new(SqlExpression::NumberLiteral("10".to_string())),
+                },
             }),
             ..Default::default()
         };
@@ -355,7 +346,7 @@ mod tests {
 
         // Check that WHERE was rewritten
         if let Some(where_clause) = &result.where_clause {
-            if let SqlExpression::BinaryOp { left, .. } = &where_clause.conditions[0].expr {
+            if let SqlExpression::BinaryOp { left, .. } = &where_clause.expr {
                 // Left side should now be the expanded expression (a * 2), not the column "double_a"
                 assert!(matches!(left.as_ref(), SqlExpression::BinaryOp { .. }));
             } else {
@@ -439,10 +430,7 @@ mod tests {
         // because that name belongs to the subquery's own scope.
         let body = SelectStatement {
             where_clause: Some(WhereClause {
-                conditions: vec![Condition {
-                    expr: SqlExpression::Column(ColumnRef::unquoted("dbl".into())),
-                    connector: None,
-                }],
+                expr: SqlExpression::Column(ColumnRef::unquoted("dbl".into())),
             }),
             ..Default::default()
         };
@@ -460,7 +448,7 @@ mod tests {
                 // LHS expanded to the aliased expression.
                 assert!(matches!(expr.as_ref(), SqlExpression::BinaryOp { .. }));
                 // Subquery body left verbatim: still the bare `dbl` column.
-                let inner = &subquery.where_clause.as_ref().unwrap().conditions[0].expr;
+                let inner = &subquery.where_clause.as_ref().unwrap().expr;
                 assert!(
                     matches!(inner, SqlExpression::Column(c) if c.name == "dbl"),
                     "subquery body must not be touched (different scope), got {inner:?}"

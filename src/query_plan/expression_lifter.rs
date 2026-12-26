@@ -104,15 +104,12 @@ impl ExpressionLifter {
     pub fn analyze_where_clause(&mut self, where_clause: &WhereClause) -> Vec<LiftableExpression> {
         let mut liftable = Vec::new();
 
-        // Analyze each condition in the WHERE clause
-        for condition in &where_clause.conditions {
-            if self.needs_lifting(&condition.expr) {
-                liftable.push(LiftableExpression {
-                    expression: condition.expr.clone(),
-                    suggested_name: self.next_cte_name(),
-                    dependencies: Vec::new(), // TODO: Analyze dependencies
-                });
-            }
+        if self.needs_lifting(&where_clause.expr) {
+            liftable.push(LiftableExpression {
+                expression: where_clause.expr.clone(),
+                suggested_name: self.next_cte_name(),
+                dependencies: Vec::new(), // TODO: Analyze dependencies
+            });
         }
 
         liftable
@@ -187,14 +184,8 @@ impl ExpressionLifter {
                 stmt.set_from_table(lift_expr.suggested_name);
 
                 // Replace the complex WHERE expression with a simple column reference
-                use crate::sql::parser::ast::Condition;
                 stmt.where_clause = Some(WhereClause {
-                    conditions: vec![Condition {
-                        expr: SqlExpression::Column(ColumnRef::unquoted(
-                            "lifted_value".to_string(),
-                        )),
-                        connector: None,
-                    }],
+                    expr: SqlExpression::Column(ColumnRef::unquoted("lifted_value".to_string())),
                 });
             }
         }
