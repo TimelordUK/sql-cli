@@ -75,18 +75,68 @@ sql = "SELECT region, amount FROM international_sales s WHERE amount = (SELECT M
 # accepted rather than guarded in the P46 fix.
 expect = "DIFFER"
 
+# --- EXISTS, uncorrelated (P3 step 2) ---
+# Only whether a row comes back matters: not its values, not even NULL.
+
+[[case]]
+id = "exists_true"
+data = "trades.csv"
+sql = "SELECT symbol, price FROM trades WHERE EXISTS (SELECT 1 FROM trades WHERE price > 185)"
+
+[[case]]
+id = "exists_false"
+data = "trades.csv"
+sql = "SELECT symbol, price FROM trades WHERE EXISTS (SELECT 1 FROM trades WHERE symbol = 'NOPE')"
+
+[[case]]
+id = "not_exists_uncorrelated"
+data = "trades.csv"
+sql = "SELECT symbol, price FROM trades WHERE NOT EXISTS (SELECT 1 FROM trades WHERE symbol = 'NOPE') AND price > 185"
+
+[[case]]
+id = "exists_null_row_counts"
+data = "trades.csv"
+sql = "SELECT symbol FROM trades WHERE EXISTS (SELECT NULL FROM trades)"
+
+[[case]]
+id = "exists_ungrouped_aggregate_always_true"
+data = "trades.csv"
+sql = "SELECT symbol FROM trades WHERE EXISTS (SELECT MAX(price) FROM trades WHERE symbol = 'NOPE')"
+# An ungrouped aggregate returns one row even over nothing.
+
+[[case]]
+id = "exists_star_or_other"
+data = "trades.csv"
+sql = "SELECT symbol, price FROM trades WHERE price > 185 OR EXISTS (SELECT * FROM trades WHERE symbol = 'NOPE')"
+
+[[case]]
+id = "exists_in_select_and_case"
+data = "trades.csv"
+sql = "SELECT symbol, EXISTS (SELECT 1 FROM trades WHERE price > 185) AS e, CASE WHEN NOT EXISTS (SELECT 1 FROM trades WHERE price > 185) THEN 'none' ELSE 'some' END AS c FROM trades"
+
+[[case]]
+id = "exists_with_cte_inside"
+data = "trades.csv"
+sql = "SELECT symbol FROM trades WHERE EXISTS (WITH hi AS (SELECT price FROM trades WHERE price > 185) SELECT 1 FROM hi)"
+
+[[case]]
+id = "exists_own_alias_is_not_correlation"
+data = "trades.csv"
+sql = "SELECT t.symbol FROM trades t WHERE EXISTS (SELECT 1 FROM trades x WHERE x.price > 185 AND x.symbol = 'AAPL')"
+
 [[case]]
 id = "exists_correlated"
 data = "trades.csv"
 sql = "SELECT symbol, price FROM trades t WHERE EXISTS (SELECT 1 FROM trades x WHERE x.symbol = t.symbol AND x.price > t.price)"
-# EXISTS not parsed. See "correlated subqueries" in SQL_PARITY.md.
+# Parses since P3 step 2, but refused with "Correlated EXISTS is not supported
+# yet" until step 4 runs it per outer row.
 expect = "GAP"
 
 [[case]]
 id = "not_exists_correlated"
 data = "trades.csv"
 sql = "SELECT symbol, price FROM trades t WHERE NOT EXISTS (SELECT 1 FROM trades x WHERE x.symbol = t.symbol AND x.price > t.price)"
-# NOT EXISTS parse error. See "correlated subqueries" in SQL_PARITY.md.
+# As exists_correlated.
 expect = "GAP"
 
 [[case]]

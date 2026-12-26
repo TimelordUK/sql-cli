@@ -651,6 +651,8 @@ impl Parser {
                     .as_ref()
                     .map_or(false, |h| Self::contains_aggregate_function(h))
             }
+            // Whatever EXISTS holds, its own query aggregates it
+            SqlExpression::Exists { .. } => false,
             // Leaf nodes - no aggregates
             SqlExpression::Column(_)
             | SqlExpression::StringLiteral(_)

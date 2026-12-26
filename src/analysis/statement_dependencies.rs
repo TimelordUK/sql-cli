@@ -5,6 +5,7 @@ use anyhow::{anyhow, Result};
 use std::collections::{HashMap, HashSet, VecDeque};
 use tracing::{debug, info};
 
+use crate::sql::parser::walk::visit_children_crossing;
 use crate::sql::recursive_parser::{Parser, SelectStatement, SqlExpression, TableSource};
 
 /// Information about tables referenced by a statement
@@ -229,63 +230,25 @@ impl DependencyAnalyzer {
         Ok(())
     }
 
-    /// Extract table references from expressions (for subqueries in WHERE, etc.)
+    /// Extract the tables read by any subquery in an expression, at any depth.
     fn extract_from_expression(expr: &SqlExpression, refs: &mut TableReferences) -> Result<()> {
-        match expr {
-            SqlExpression::ScalarSubquery { query } => {
-                let subquery_refs = Self::extract_table_references(query)?;
-                for table in subquery_refs.reads {
-                    refs.add_read(table);
+        let mut ctx = (refs, Ok(()));
+        visit_children_crossing(
+            expr,
+            &mut ctx,
+            |(refs, result), child| {
+                if result.is_ok() {
+                    *result = Self::extract_from_expression(child, refs);
                 }
-            }
-            SqlExpression::InSubquery {
-                expr: inner_expr,
-                subquery,
-            } => {
-                Self::extract_from_expression(inner_expr, refs)?;
-                let subquery_refs = Self::extract_table_references(subquery)?;
-                for table in subquery_refs.reads {
-                    refs.add_read(table);
+            },
+            |(refs, result), subquery| {
+                if result.is_ok() {
+                    *result = Self::extract_table_references(subquery)
+                        .map(|found| found.reads.into_iter().for_each(|t| refs.add_read(t)));
                 }
-            }
-            SqlExpression::NotInSubquery {
-                expr: inner_expr,
-                subquery,
-            } => {
-                Self::extract_from_expression(inner_expr, refs)?;
-                let subquery_refs = Self::extract_table_references(subquery)?;
-                for table in subquery_refs.reads {
-                    refs.add_read(table);
-                }
-            }
-            SqlExpression::BinaryOp { left, right, .. } => {
-                Self::extract_from_expression(left, refs)?;
-                Self::extract_from_expression(right, refs)?;
-            }
-            SqlExpression::FunctionCall { args, .. } => {
-                for arg in args {
-                    Self::extract_from_expression(arg, refs)?;
-                }
-            }
-            SqlExpression::WindowFunction { args, .. } => {
-                for arg in args {
-                    Self::extract_from_expression(arg, refs)?;
-                }
-            }
-            SqlExpression::MethodCall { args, .. } => {
-                for arg in args {
-                    Self::extract_from_expression(arg, refs)?;
-                }
-            }
-            SqlExpression::ChainedMethodCall { base, args, .. } => {
-                Self::extract_from_expression(base, refs)?;
-                for arg in args {
-                    Self::extract_from_expression(arg, refs)?;
-                }
-            }
-            _ => {} // Other expression types don't contain table references
-        }
-        Ok(())
+            },
+        );
+        ctx.1
     }
 
     /// Check if SQL uses CREATE TEMP TABLE syntax (not SELECT INTO, which is handled by AST)
@@ -412,6 +375,18 @@ mod tests {
 
         // Statement 3: reads #raw_data
         assert_eq!(analyzed[2].references.reads, vec!["#raw_data"]);
+    }
+
+    #[test]
+    fn a_temp_table_read_only_inside_not_exists_or_case_is_a_dependency() {
+        for predicate in [
+            "NOT EXISTS (SELECT 1 FROM #tmp)",
+            "CASE WHEN a IN (SELECT a FROM #tmp) THEN true ELSE false END",
+        ] {
+            let sql = format!("SELECT * FROM t WHERE {predicate}");
+            let analyzed = DependencyAnalyzer::analyze_statements(&[sql]).unwrap();
+            assert_eq!(analyzed[0].references.reads, ["t", "#tmp"], "{predicate}");
+        }
     }
 
     #[test]

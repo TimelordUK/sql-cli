@@ -34,7 +34,7 @@
 //!
 //! **Subqueries are opaque by default.** [`map_children`] and
 //! [`visit_children`] do not descend into the `SelectStatement` inside
-//! `ScalarSubquery`, `InSubquery`, `NotInSubquery`, `InSubqueryTuple` or
+//! `ScalarSubquery`, `Exists`, `InSubquery`, `NotInSubquery`, `InSubqueryTuple` or
 //! `NotInSubqueryTuple`, because that statement is a *different query scope*.
 //! Descending automatically would be wrong for the alias expanders — a SELECT
 //! alias from the outer query must not be expanded inside a subquery that has
@@ -64,7 +64,7 @@
 //! deliberate: it means the set of subquery-bearing variants is written down
 //! **exactly once in the codebase**, in this file. A caller that hand-listed
 //! those variants itself would compile clean — and silently stop crossing —
-//! the day a new one is added (`Exists`, for instance). Here, adding a variant
+//! the day a new one is added (as `Exists` was). Here, adding a variant
 //! is a compile error in one place.
 //!
 //! Window specs, by contrast, *are* same-scope: `WindowSpec::order_by` holds
@@ -124,6 +124,9 @@ pub fn map_children_crossing<C>(
         // ---- Scope boundary: only `f_stmt` may touch the inner statement ----
         SqlExpression::ScalarSubquery { query } => SqlExpression::ScalarSubquery {
             query: f_stmt(ctx, query),
+        },
+        SqlExpression::Exists { subquery } => SqlExpression::Exists {
+            subquery: f_stmt(ctx, subquery),
         },
 
         // ---- Same-scope children ----
@@ -294,7 +297,9 @@ pub fn visit_children_crossing<'a, C>(
         | SqlExpression::DateTimeToday { .. } => {}
 
         // ---- Scope boundary: only `f_stmt` may see the inner statement ----
-        SqlExpression::ScalarSubquery { query } => f_stmt(ctx, query),
+        SqlExpression::ScalarSubquery { query } | SqlExpression::Exists { subquery: query } => {
+            f_stmt(ctx, query);
+        }
 
         // ---- Same-scope children ----
         SqlExpression::MethodCall { args, .. } | SqlExpression::FunctionCall { args, .. } => {
@@ -514,6 +519,16 @@ mod tests {
             SqlExpression::ScalarSubquery { query } => assert_eq!(query.limit, Some(1)),
             other => panic!("expected a scalar subquery, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn exists_is_opaque_unless_crossing() {
+        let expr = expr_of("EXISTS (SELECT inner_col FROM other)");
+        assert!(matches!(expr, SqlExpression::Exists { .. }), "got {expr:?}");
+        assert!(columns(&expr).is_empty());
+        let mut statements_seen = 0;
+        visit_children_crossing(&expr, &mut statements_seen, |_, _| {}, |n, _| *n += 1);
+        assert_eq!(statements_seen, 1);
     }
 
     /// The tuple forms carry *both* same-scope operands and a nested statement;

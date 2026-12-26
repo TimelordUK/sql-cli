@@ -14,8 +14,11 @@
 //! This analyzer provides visibility into these patterns, which will inform
 //! future transformation strategies.
 
-use crate::sql::parser::ast::{SelectStatement, SqlExpression, WhereClause};
-use std::collections::HashSet;
+use crate::sql::parser::ast::{
+    CTEType, SelectItem, SelectStatement, SqlExpression, TableFunction, TableSource, WhereClause,
+};
+use crate::sql::parser::walk::visit_children_crossing;
+use std::collections::{BTreeSet, HashSet};
 
 /// Location where a subquery appears
 #[derive(Debug, Clone, PartialEq)]
@@ -114,6 +117,104 @@ impl CorrelationAnalysis {
         }
 
         report
+    }
+}
+
+/// The table prefixes a query uses but does not introduce, sorted: those of an
+/// enclosing query, so a non-empty answer means the query is correlated (or
+/// misspells an alias).
+///
+/// Nested queries count too, minus what this query's own FROM and JOINs give
+/// them. Only qualified references are seen: a bare name needs the tables'
+/// columns to tell which query owns it. `PARTITION BY` holds plain strings and
+/// is not looked at.
+pub fn outer_prefixes(query: &SelectStatement) -> Vec<String> {
+    let mut used = BTreeSet::new();
+    let mut own = HashSet::new();
+
+    #[allow(deprecated)]
+    {
+        own.extend(query.from_table.iter().map(|t| t.to_lowercase()));
+        own.extend(query.from_alias.iter().map(|a| a.to_lowercase()));
+        if let Some(TableFunction::Generator { name, args }) = &query.from_function {
+            own.insert(name.to_lowercase());
+            args.iter().for_each(|e| prefixes_in(e, &mut used));
+        }
+    }
+    if let Some(source) = &query.from_source {
+        prefixes_of_source(source, &mut own, &mut used);
+    }
+    for join in &query.joins {
+        prefixes_of_source(&join.table, &mut own, &mut used);
+        own.extend(join.alias.iter().map(|a| a.to_lowercase()));
+        for on in &join.condition.conditions {
+            prefixes_in(&on.left_expr, &mut used);
+            prefixes_in(&on.right_expr, &mut used);
+        }
+    }
+
+    for item in &query.select_items {
+        match item {
+            SelectItem::Column { column, .. } => used.extend(column.table_prefix.clone()),
+            SelectItem::Expression { expr, .. } => prefixes_in(expr, &mut used),
+            SelectItem::Star { table_prefix, .. }
+            | SelectItem::StarExclude { table_prefix, .. } => {
+                used.extend(table_prefix.clone());
+            }
+        }
+    }
+    let clauses = (query.where_clause.iter().map(|w| &w.expr))
+        .chain(query.group_by.iter().flatten())
+        .chain(&query.having)
+        .chain(&query.qualify)
+        .chain(query.order_by.iter().flatten().map(|o| &o.expr));
+    clauses.for_each(|e| prefixes_in(e, &mut used));
+
+    used.retain(|prefix| !own.contains(&prefix.to_lowercase()));
+
+    // These have scopes of their own: this query's FROM does not reach them.
+    for cte in &query.ctes {
+        if let CTEType::Standard(inner) = &cte.cte_type {
+            used.extend(outer_prefixes(inner));
+        }
+    }
+    for (_, other) in &query.set_operations {
+        used.extend(outer_prefixes(other));
+    }
+    used.into_iter().collect()
+}
+
+/// Prefixes used anywhere in `expr`, including by queries nested in it.
+fn prefixes_in(expr: &SqlExpression, used: &mut BTreeSet<String>) {
+    if let SqlExpression::Column(column) = expr {
+        used.extend(column.table_prefix.clone());
+    }
+    visit_children_crossing(
+        expr,
+        used,
+        |used, child| prefixes_in(child, used),
+        |used, nested| used.extend(outer_prefixes(nested)),
+    );
+}
+
+/// The names a FROM or JOIN source introduces, and the prefixes it uses.
+fn prefixes_of_source(
+    source: &TableSource,
+    own: &mut HashSet<String>,
+    used: &mut BTreeSet<String>,
+) {
+    match source {
+        TableSource::Table(name) => {
+            own.insert(name.to_lowercase());
+        }
+        TableSource::DerivedTable { query, alias } => {
+            own.insert(alias.to_lowercase());
+            used.extend(outer_prefixes(query));
+        }
+        TableSource::Pivot { source, alias, .. } => {
+            own.extend(alias.iter().map(|a| a.to_lowercase()));
+            prefixes_of_source(source, own, used);
+        }
     }
 }
 
@@ -395,7 +496,63 @@ impl Default for CorrelatedSubqueryAnalyzer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sql::parser::ast::QuoteStyle;
+    use crate::sql::recursive_parser::Parser;
+
+    #[test]
+    fn outer_prefixes_are_the_ones_no_from_or_join_introduces() {
+        for (sql, expected) in [
+            ("SELECT 1 FROM trades x WHERE x.price > 1", vec![]),
+            ("SELECT 1 FROM trades WHERE trades.price > 1", vec![]),
+            ("SELECT 1 FROM trades X WHERE x.price > 1", vec![]),
+            (
+                "SELECT 1 FROM trades x WHERE x.symbol = t.symbol",
+                vec!["t"],
+            ),
+            ("SELECT t.symbol FROM trades x", vec!["t"]),
+            ("SELECT t.* FROM trades x", vec!["t"]),
+            (
+                "SELECT 1 FROM a JOIN b y ON a.id = y.id WHERE y.n = 1",
+                vec![],
+            ),
+            ("SELECT 1 FROM a JOIN b y ON a.id = t.id", vec!["t"]),
+            ("SELECT 1 FROM (SELECT id FROM a) d WHERE d.id = 1", vec![]),
+            (
+                "SELECT 1 FROM a x GROUP BY x.k HAVING COUNT(*) > t.n",
+                vec!["t"],
+            ),
+            (
+                "SELECT 1 FROM a x WHERE NOT (CASE WHEN t.n = 1 THEN true ELSE false END)",
+                vec!["t"],
+            ),
+            (
+                "SELECT id FROM a x UNION ALL SELECT id FROM b WHERE b.id = t.id",
+                vec!["t"],
+            ),
+            (
+                "WITH c AS (SELECT id FROM a WHERE a.id = t.id) SELECT 1 FROM c",
+                vec!["t"],
+            ),
+        ] {
+            assert_eq!(outer_prefixes(&parse(sql)), expected, "{sql}");
+        }
+    }
+
+    #[test]
+    fn a_nested_query_may_use_the_names_of_the_one_around_it() {
+        // `x` belongs to the middle query, `t` to neither.
+        let nested = "SELECT 1 FROM a x WHERE x.n = (SELECT MAX(n) FROM b y WHERE y.k = x.k";
+        assert!(outer_prefixes(&parse(&format!("{nested})"))).is_empty());
+        assert_eq!(
+            outer_prefixes(&parse(&format!("{nested} AND y.j = t.j)"))),
+            ["t"]
+        );
+    }
+
+    fn parse(sql: &str) -> SelectStatement {
+        Parser::new(sql)
+            .parse()
+            .unwrap_or_else(|e| panic!("parse failed for {sql}: {e}"))
+    }
 
     #[test]
     fn test_non_correlated_scalar_subquery() {

@@ -648,6 +648,7 @@ impl<'a> AstFormatter<'a> {
             SqlExpression::FunctionCall { .. } => true,
             SqlExpression::WindowFunction { .. } => true,
             SqlExpression::ScalarSubquery { .. } => true,
+            SqlExpression::Exists { .. } => true,
             SqlExpression::InSubquery { .. } => true,
             SqlExpression::NotInSubquery { .. } => true,
             SqlExpression::BinaryOp { left, right, .. } => {
@@ -854,6 +855,18 @@ impl<'a> AstFormatter<'a> {
                 } else {
                     // Inline formatting
                     format!("({})", subquery_str)
+                }
+            }
+            SqlExpression::Exists { subquery } => {
+                let subquery_str = self.format_select(subquery, 0);
+                if subquery_str.contains('\n') || subquery_str.len() > 60 {
+                    format!(
+                        "{} (\n{}\n)",
+                        self.keyword("EXISTS"),
+                        self.format_select(subquery, 1)
+                    )
+                } else {
+                    format!("{} ({})", self.keyword("EXISTS"), subquery_str)
                 }
             }
             SqlExpression::InSubquery { expr, subquery } => {
