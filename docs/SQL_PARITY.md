@@ -106,6 +106,7 @@ Suggested fix order, by silent blast radius:
 | 9f | [P42](#p42) `MODE` is numeric-only | Companion to [R12](ENGINE_REFACTORING.md#r12), and cheap if taken with it: the shadowed implementation already handles non-numerics and preserves type, so the fix is largely to stop the live path throwing away what it knows. Also buys the corpus its clearest tie-break case |
 | 10 | [P25](#p25), [P26](#p26), [P15](#p15), [P38](#p38), [P67](#p67) | Hard errors — visible, so less urgent than any of the above |
 | 10 | [P68](#p68) `__expr_1` in `SELECT *` | Silent, but an extra column rather than a wrong value |
+| next | [P71](#p71) a method call ignores its table prefix | Silent wrong rows in a join |
 | decide | [P70](#p70) unknown table reads the loaded file | Silent, and may be deliberate. Decide *whether* before how |
 | 10b | [P39](#p39) `x/0` errors, voiding the whole statement | Hard error like row 10, but the only one whose blast radius is the *query* rather than the cell. Settle the four inconsistent call sites as one decision; it currently has no live probe (see the entry) |
 | 11 | [P35](#p35), [P36](#p36), [P43](#p43) | Not parity obligations — a DuckDB extension, a naming difference, and a `RANGE` endpoint convention. Decide *whether*, not just when. P43 is the one with a migration cost attached, so it wants deciding before it accumulates more callers |
@@ -2983,6 +2984,17 @@ out of date.
   middle way is to keep it for the outermost FROM and error inside a subquery or
   when a CTE is in scope. Related: [P49](#p49), the same leniency for prefixes.
 - **Found:** 2026-12-26, probing `EXISTS`.
+
+### P71 — A method call ignores its table prefix
+- **Status:** 🔴 OPEN — silent
+- **Corpus:** none; DuckDB has no `.Contains()`, so this needs a Python test.
+- **Observed:** joining `l` and `r`, which both have `name`,
+  `WHERE r.name.Contains('aa')` tests `l.name` and returns the wrong row.
+  `WHERE r.name LIKE '%aa%'` is right.
+- **Cause:** the parser builds `MethodCall { object: String }` from the column
+  name alone, so the prefix is gone before evaluation. `object` should be a
+  column reference.
+- **Found:** 2026-12-26, by the formatter survey (`docs/FORMATTER_FIDELITY.md`).
 
 ---
 
