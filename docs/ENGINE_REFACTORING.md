@@ -272,6 +272,9 @@ feature work**, and so we can tell the difference between "this is awkward" and
   effectively untested.
 - **Also:** `collect_references_from_expr` records only `table_prefix`, not
   column names, and misses several expression variants (an instance of R3).
+- **Update 2026-12-26 (P3 step 2):** `outer_prefixes` added here, on the walk
+  helpers and tested; `EXISTS` uses it. Step 3 should build on it and drop the
+  analyzer's own collectors and scope stack if nothing then needs them.
 - **Decision:** Fix as part of P3 rather than standalone — it is the natural
   detection stage. Reuse, don't rewrite: the structure is right, the wiring and
   tests are missing.

@@ -65,8 +65,8 @@ session apiece to fix properly, so **discovery is paused and the effort moves to
 picking them off**. Widen the corpus again when the open list is short, or
 opportunistically when a fix needs a case that doesn't exist yet.
 
-Corpus coverage today: tiers 01–10, **258 cases** (233 AGREE / 3 DIFFER /
-13 GAP / 1 OURS_ONLY / 8 BOTH_ERR as of 2026-12-26, after [P69](#p69); before that [P60](#p60),
+Corpus coverage today: tiers 01–10, **267 cases** (242 AGREE / 3 DIFFER /
+13 GAP / 1 OURS_ONLY / 8 BOTH_ERR as of 2026-12-26, after `EXISTS` ([P3](#p3) step 2) and [P69](#p69); before that [P60](#p60),
 [P66](#p66), [P14](#p14), [P22](#p22), [P23](#p23), [P32](#p32), [P47](#p47) and [P65](#p65); before that,
 2026-10-10, [P63](#p63) and
 [P64](#p64) fixed the single-equality hash join's RIGHT layout and its operand
@@ -106,6 +106,7 @@ Suggested fix order, by silent blast radius:
 | 9f | [P42](#p42) `MODE` is numeric-only | Companion to [R12](ENGINE_REFACTORING.md#r12), and cheap if taken with it: the shadowed implementation already handles non-numerics and preserves type, so the fix is largely to stop the live path throwing away what it knows. Also buys the corpus its clearest tie-break case |
 | 10 | [P25](#p25), [P26](#p26), [P15](#p15), [P38](#p38), [P67](#p67) | Hard errors — visible, so less urgent than any of the above |
 | 10 | [P68](#p68) `__expr_1` in `SELECT *` | Silent, but an extra column rather than a wrong value |
+| decide | [P70](#p70) unknown table reads the loaded file | Silent, and may be deliberate. Decide *whether* before how |
 | 10b | [P39](#p39) `x/0` errors, voiding the whole statement | Hard error like row 10, but the only one whose blast radius is the *query* rather than the cell. Settle the four inconsistent call sites as one decision; it currently has no live probe (see the entry) |
 | 11 | [P35](#p35), [P36](#p36), [P43](#p43) | Not parity obligations — a DuckDB extension, a naming difference, and a `RANGE` endpoint convention. Decide *whether*, not just when. P43 is the one with a migration cost attached, so it wants deciding before it accumulates more callers |
 | 12 | [P40](#p40) a generator's args can't reference columns | Hard error and loudly signposted, so last by blast radius. **Piece 1 (the message) shipped 2026-09-06** after it misdirected a second investigation; pieces 2 (resolve args against the real table) and 3 (row-wise explode) remain, and the explode feature still waits on the `UNNEST` decision |
@@ -287,10 +288,15 @@ annotation be removed.
   variant can be added safely) and [R6](ENGINE_REFACTORING.md) (the existing
   correlation analyzer is unwired and untested).
 - **Plan (agreed 2026-12-26), one PR each:**
-  1. A scalar subquery with no rows is NULL — [P69](#p69). Correlation makes
+  1. ✅ (2026-12-26) A scalar subquery with no rows is NULL — [P69](#p69). Correlation makes
      "no matching rows" ordinary, so this comes first.
-  2. Parse `[NOT] EXISTS`; it works uncorrelated, and a correlated one is a
-     clear error.
+  2. ✅ (2026-12-26) Parse `[NOT] EXISTS`; it works uncorrelated, and a
+     correlated one is a clear error. Nine corpus cases (`exists_*`,
+     `not_exists_uncorrelated`), all AGREE: 233 → **242**. One AST variant,
+     `Exists`; `NOT EXISTS` is a `Not` around it. Correlation is told by
+     `outer_prefixes` (`correlated_subquery_analyzer.rs`): a table prefix the
+     subquery uses but no FROM or JOIN of its own introduces. Step 3 applies the
+     same test to scalar and `IN` subqueries.
   3. Detect correlation ([R6](ENGINE_REFACTORING.md#r6), with real tests) and
      make every correlated subquery an error instead of today's silent wrong
      answer. AGREE drops by one: `in_subquery_correlated` matches only by
@@ -2963,6 +2969,20 @@ out of date.
   only *more* than one row. The NULL then behaves as any other: UNKNOWN in a
   comparison, still UNKNOWN under NOT.
 - **Found:** 2026-12-26, probing for the P3 plan.
+
+---
+
+### P70 — A table name that does not exist reads the loaded file
+- **Status:** 🔴 OPEN — silent; needs a decision
+- **Corpus:** none yet.
+- **Observed:** with `q.csv` loaded, `SELECT id FROM nosuch` returns q's rows.
+  So do `id IN (SELECT id FROM nosuch)` and `EXISTS (SELECT 1 FROM nosuch)`,
+  where a misspelled table changes the answer without a word. DuckDB errors.
+- **Decide first:** with one file loaded, any name reaching it may be a
+  convenience people rely on (scripts run against a differently named file). A
+  middle way is to keep it for the outermost FROM and error inside a subquery or
+  when a CTE is in scope. Related: [P49](#p49), the same leniency for prefixes.
+- **Found:** 2026-12-26, probing `EXISTS`.
 
 ---
 

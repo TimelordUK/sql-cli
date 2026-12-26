@@ -213,6 +213,11 @@ pub enum SqlExpression {
         expr: Box<SqlExpression>,
         subquery: Box<SelectStatement>,
     },
+    /// EXISTS (subquery) - TRUE if the subquery returns any row, else FALSE.
+    /// Never UNKNOWN. NOT EXISTS is a `Not` around this.
+    Exists {
+        subquery: Box<SelectStatement>,
+    },
     /// UNNEST - Row expansion function that splits delimited strings
     /// Used like: SELECT UNNEST(accounts, '|') AS account FROM fix_trades
     /// Causes row multiplication - one input row becomes N output rows

@@ -152,6 +152,23 @@ where
                     && matches!(ExpressionParser::current_token(parser), Token::LeftParen)
                 {
                     parse_cast_expression(parser, &id_upper)
+                // EXISTS (SELECT ...) — only when a parenthesis follows, so a
+                // column named `exists` is still a column.
+                } else if id_upper == "EXISTS"
+                    && matches!(ExpressionParser::current_token(parser), Token::LeftParen)
+                {
+                    ExpressionParser::advance(parser); // consume (
+                    if !matches!(
+                        ExpressionParser::current_token(parser),
+                        Token::Select | Token::With
+                    ) {
+                        return Err("EXISTS requires a subquery: EXISTS (SELECT ...)".to_string());
+                    }
+                    let subquery = parser.parse_subquery()?;
+                    ExpressionParser::consume(parser, Token::RightParen)?;
+                    Ok(SqlExpression::Exists {
+                        subquery: Box::new(subquery),
+                    })
                 // Check if this is a function call
                 } else if matches!(ExpressionParser::current_token(parser), Token::LeftParen) {
                     debug!(function = %id_upper, "Parsing function call");

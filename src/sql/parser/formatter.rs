@@ -288,6 +288,9 @@ pub fn format_expression_ast(expr: &SqlExpression) -> String {
         SqlExpression::ScalarSubquery { query: _ } => {
             format!("ScalarSubquery {{ query: <SelectStatement> }}")
         }
+        SqlExpression::Exists { subquery: _ } => {
+            "Exists { subquery: <SelectStatement> }".to_string()
+        }
         SqlExpression::InSubquery { expr, subquery: _ } => {
             format!(
                 "InSubquery {{ expr: {}, subquery: <SelectStatement> }}",
@@ -822,6 +825,7 @@ pub fn format_expression(expr: &SqlExpression) -> String {
             // For now, just format as a placeholder - proper SQL formatting would need the full query
             "(SELECT ...)".to_string()
         }
+        SqlExpression::Exists { subquery: _ } => "EXISTS (SELECT ...)".to_string(),
         SqlExpression::InSubquery { expr, subquery: _ } => {
             format!("{} IN (SELECT ...)", format_expression(expr))
         }
