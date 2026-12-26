@@ -2,10 +2,9 @@ use crate::data::arithmetic_evaluator::ArithmeticEvaluator;
 use crate::data::datatable::{DataTable, DataValue};
 use crate::data::query_engine::ExecutionContext;
 use crate::data::trilean::Trilean;
-use crate::sql::recursive_parser::{Condition, LogicalOp, SqlExpression, WhereClause};
+use crate::sql::recursive_parser::{SqlExpression, WhereClause};
 use anyhow::{anyhow, Result};
 use std::cell::RefCell;
-use tracing::debug;
 
 /// Evaluates WHERE clauses from `recursive_parser` directly against `DataTable`
 pub struct RecursiveWhereEvaluator<'a, 'exec> {
@@ -54,80 +53,7 @@ impl<'a, 'exec> RecursiveWhereEvaluator<'a, 'exec> {
 
     /// Evaluate a WHERE clause for a specific row
     pub fn evaluate(&mut self, where_clause: &WhereClause, row_index: usize) -> Result<Trilean> {
-        // Only log for first few rows to avoid performance impact
-        if row_index < 3 {
-            debug!(
-                "RecursiveWhereEvaluator: evaluate() ENTRY - row {}, {} conditions, case_insensitive={}",
-                row_index,
-                where_clause.conditions.len(),
-                self.case_insensitive
-            );
-        }
-
-        if where_clause.conditions.is_empty() {
-            if row_index < 3 {
-                debug!("RecursiveWhereEvaluator: evaluate() EXIT - no conditions, returning true");
-            }
-            return Ok(Trilean::True);
-        }
-
-        // With the new expression tree structure, we should have a single condition
-        // containing the entire WHERE clause expression tree
-        if where_clause.conditions.len() == 1 {
-            // New structure: single expression tree
-            if row_index < 3 {
-                debug!(
-                    "RecursiveWhereEvaluator: evaluate() - evaluating expression tree for row {}",
-                    row_index
-                );
-            }
-            self.evaluate_condition(&where_clause.conditions[0], row_index)
-        } else {
-            // Legacy structure: multiple conditions with connectors
-            // This path is kept for backward compatibility
-            if row_index < 3 {
-                debug!(
-                    "RecursiveWhereEvaluator: evaluate() - evaluating {} conditions with connectors for row {}",
-                    where_clause.conditions.len(),
-                    row_index
-                );
-            }
-            let mut result = self.evaluate_condition(&where_clause.conditions[0], row_index)?;
-
-            // Apply connectors (AND/OR) with subsequent conditions
-            for i in 1..where_clause.conditions.len() {
-                let next_result =
-                    self.evaluate_condition(&where_clause.conditions[i], row_index)?;
-
-                // Use the connector from the previous condition
-                if let Some(connector) = &where_clause.conditions[i - 1].connector {
-                    result = match connector {
-                        LogicalOp::And => result.and(next_result),
-                        LogicalOp::Or => result.or(next_result),
-                    };
-                }
-            }
-
-            Ok(result)
-        }
-    }
-
-    fn evaluate_condition(&mut self, condition: &Condition, row_index: usize) -> Result<Trilean> {
-        // Only log first few rows to avoid performance impact
-        if row_index < 3 {
-            debug!(
-                "RecursiveWhereEvaluator: evaluate_condition() ENTRY - row {}",
-                row_index
-            );
-        }
-        let result = self.evaluate_expression(&condition.expr, row_index);
-        if row_index < 3 {
-            debug!(
-                "RecursiveWhereEvaluator: evaluate_condition() EXIT - row {}, result = {:?}",
-                row_index, result
-            );
-        }
-        result
+        self.evaluate_expression(&where_clause.expr, row_index)
     }
 
     /// Every predicate shape - comparisons, IN, BETWEEN, LIKE, method calls,

@@ -1618,9 +1618,7 @@ impl QueryEngine {
             plan.add_detail(format!("Input: {} rows", total_rows));
 
             // Add details about WHERE conditions
-            for condition in &where_clause.conditions {
-                plan.add_detail(format!("Condition: {:?}", condition.expr));
-            }
+            plan.add_detail(format!("Condition: {:?}", where_clause.expr));
 
             let filter_start = Instant::now();
 
@@ -4160,10 +4158,7 @@ mod tests {
             Ok(statement) => {
                 println!("Parsed statement: {statement:#?}");
                 if let Some(where_clause) = statement.where_clause {
-                    println!("WHERE conditions: {:#?}", where_clause.conditions);
-                    if let Some(first_condition) = where_clause.conditions.first() {
-                        println!("First condition expression: {:#?}", first_condition.expr);
-                    }
+                    println!("WHERE expression: {:#?}", where_clause.expr);
                 }
             }
             Err(e) => {

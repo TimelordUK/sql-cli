@@ -2,11 +2,11 @@
 
 // Re-exports for backward compatibility - these serve as both imports and re-exports
 pub use super::parser::ast::{
-    CTEType, Comment, Condition, DataFormat, FileCTESpec, FrameBound, FrameUnit, HttpMethod,
-    IntoTable, JoinClause, JoinCondition, JoinOperator, JoinType, LogicalOp, NullsOrder,
-    OrderByColumn, OrderByItem, PivotAggregate, SelectItem, SelectStatement, SetOperation,
-    SingleJoinCondition, SortDirection, SqlExpression, TableFunction, TableSource, WebCTESpec,
-    WhenBranch, WhereClause, WindowFrame, WindowSpec, CTE,
+    CTEType, Comment, DataFormat, FileCTESpec, FrameBound, FrameUnit, HttpMethod, IntoTable,
+    JoinClause, JoinCondition, JoinOperator, JoinType, LogicalOp, NullsOrder, OrderByColumn,
+    OrderByItem, PivotAggregate, SelectItem, SelectStatement, SetOperation, SingleJoinCondition,
+    SortDirection, SqlExpression, TableFunction, TableSource, WebCTESpec, WhenBranch, WhereClause,
+    WindowFrame, WindowSpec, CTE,
 };
 pub use super::parser::legacy::{
     ColumnInfo, ColumnType, ParseContext, ParseState, Schema, SqlParser, SqlToken, TableInfo,
@@ -1713,13 +1713,7 @@ impl Parser {
             );
         }
 
-        // Create a single condition with the entire expression
-        let conditions = vec![Condition {
-            expr,
-            connector: None,
-        }];
-
-        Ok(WhereClause { conditions })
+        Ok(WhereClause { expr })
     }
 
     fn parse_expression(&mut self) -> Result<SqlExpression, String> {

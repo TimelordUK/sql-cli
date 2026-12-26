@@ -134,13 +134,12 @@ fn test_datetime_parsing() {
 
     assert!(stmt.where_clause.is_some());
     let where_clause = stmt.where_clause.unwrap();
-    assert_eq!(where_clause.conditions.len(), 1);
 
     // DateTime(...) lowers to an ordinary call on the registry's DATETIME
     // function, so its arguments are expressions rather than parse-time
     // constants. That is what lets DateTime(Year, Month, Day) work at all.
     use sql_cli::sql::recursive_parser::SqlExpression;
-    if let SqlExpression::BinaryOp { left, op, right } = &where_clause.conditions[0].expr {
+    if let SqlExpression::BinaryOp { left, op, right } = &where_clause.expr {
         assert_eq!(op, ">");
         assert!(matches!(left.as_ref(), SqlExpression::Column(col) if col.name == "createdDate"));
         match right.as_ref() {

@@ -5,8 +5,7 @@ use crate::data::data_view::DataView;
 use crate::data::datatable::{DataTable, DataValue};
 use crate::data::query_engine::QueryEngine;
 use crate::sql::parser::ast::{
-    Condition, SelectItem, SelectStatement, SimpleWhenBranch, SqlExpression, WhenBranch,
-    WhereClause,
+    SelectItem, SelectStatement, SimpleWhenBranch, SqlExpression, WhenBranch, WhereClause,
 };
 use anyhow::{anyhow, Result};
 use std::collections::{HashMap, HashSet};
@@ -149,15 +148,8 @@ impl SubqueryExecutor {
         // Process WHERE clause if present
         if let Some(ref where_clause) = statement.where_clause {
             debug!("SubqueryExecutor: Processing WHERE clause for subqueries");
-            let mut new_conditions = Vec::new();
-            for condition in &where_clause.conditions {
-                new_conditions.push(Condition {
-                    expr: self.process_expression(&condition.expr)?,
-                    connector: condition.connector.clone(),
-                });
-            }
             modified_statement.where_clause = Some(WhereClause {
-                conditions: new_conditions,
+                expr: self.process_expression(&where_clause.expr)?,
             });
         }
 

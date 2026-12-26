@@ -1,7 +1,7 @@
 // SQL Formatter Module
 // Handles pretty-printing of SQL queries and AST structures
 
-use super::ast::{LogicalOp, SelectStatement, SortDirection, SqlExpression, WhereClause};
+use super::ast::{SelectStatement, SortDirection, SqlExpression, WhereClause};
 use super::lexer::{Lexer, Token};
 use crate::sql::recursive_parser::Parser;
 
@@ -105,34 +105,11 @@ fn format_select_statement(stmt: &SelectStatement, indent: usize) -> String {
 }
 
 fn format_where_clause(clause: &WhereClause, indent: usize) -> String {
-    let mut result = String::new();
     let indent_str = "  ".repeat(indent);
-
-    result.push_str(&format!("{indent_str}conditions: [\n"));
-    for (i, condition) in clause.conditions.iter().enumerate() {
-        result.push_str(&format!("{indent_str}  {{\n"));
-        result.push_str(&format!(
-            "{indent_str}    expr: {},\n",
-            format_expression_ast(&condition.expr)
-        ));
-
-        if let Some(connector) = &condition.connector {
-            let conn_str = match connector {
-                LogicalOp::And => "AND",
-                LogicalOp::Or => "OR",
-            };
-            result.push_str(&format!("{indent_str}    connector: {conn_str},\n"));
-        }
-
-        result.push_str(&format!("{indent_str}  }}"));
-        if i < clause.conditions.len() - 1 {
-            result.push(',');
-        }
-        result.push('\n');
-    }
-    result.push_str(&format!("{indent_str}]\n"));
-
-    result
+    format!(
+        "{indent_str}expr: {},\n",
+        format_expression_ast(&clause.expr)
+    )
 }
 
 pub fn format_expression_ast(expr: &SqlExpression) -> String {

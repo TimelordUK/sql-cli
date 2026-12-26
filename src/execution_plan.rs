@@ -361,23 +361,10 @@ impl ExecutionPlan {
 
 /// Helper to analyze WHERE clause complexity
 pub fn analyze_where_clause(where_clause: &WhereClause) -> Vec<String> {
-    let mut details = Vec::new();
-
-    // Count conditions
-    let condition_count = where_clause.conditions.len();
-    details.push(format!("Conditions: {}", condition_count));
-
-    // Analyze each condition
-    for (i, condition) in where_clause.conditions.iter().enumerate() {
-        let expr_detail = analyze_expression(&condition.expr);
-        details.push(format!("  Condition {}: {}", i + 1, expr_detail));
-
-        if let Some(connector) = &condition.connector {
-            details.push(format!("  Connector: {:?}", connector));
-        }
-    }
-
-    details
+    vec![format!(
+        "Condition: {}",
+        analyze_expression(&where_clause.expr)
+    )]
 }
 
 /// Helper to analyze SQL expressions

@@ -255,17 +255,14 @@ pub struct SimpleWhenBranch {
 
 // ===== WHERE Clause Types =====
 
+/// The whole predicate is one expression tree. AND / OR are `BinaryOp`s inside
+/// it, never a list beside it, so precedence has a single representation.
 #[derive(Debug, Clone)]
 pub struct WhereClause {
-    pub conditions: Vec<Condition>,
-}
-
-#[derive(Debug, Clone)]
-pub struct Condition {
     pub expr: SqlExpression,
-    pub connector: Option<LogicalOp>, // AND/OR connecting to next condition
 }
 
+/// The AND / OR just typed, for completion contexts (`CursorContext`).
 #[derive(Debug, Clone, PartialEq)]
 pub enum LogicalOp {
     And,

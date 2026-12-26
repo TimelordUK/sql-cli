@@ -144,9 +144,7 @@ impl CTEHoister {
 
     /// Recursively hoist from a WHERE clause
     fn hoist_from_where_clause(&mut self, where_clause: &mut WhereClause) {
-        for condition in &mut where_clause.conditions {
-            condition.expr = self.hoist_from_expression(condition.expr.clone());
-        }
+        where_clause.expr = self.hoist_from_expression(where_clause.expr.clone());
     }
 
     /// Add a CTE to the hoisted collection
@@ -203,9 +201,7 @@ impl CTEHoister {
 
         // Check WHERE clause
         if let Some(where_clause) = &statement.where_clause {
-            for condition in &where_clause.conditions {
-                self.find_cte_refs_in_expression(&condition.expr, deps);
-            }
+            self.find_cte_refs_in_expression(&where_clause.expr, deps);
         }
     }
 

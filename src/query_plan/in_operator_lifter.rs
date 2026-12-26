@@ -1,5 +1,5 @@
 use crate::sql::parser::ast::{
-    CTEType, ColumnRef, Condition, SelectItem, SelectStatement, SqlExpression, TableSource, CTE,
+    CTEType, ColumnRef, SelectItem, SelectStatement, SqlExpression, TableSource, CTE,
 };
 
 /// Specialized lifter for IN operator expressions with function calls
@@ -38,66 +38,26 @@ impl InOperatorLifter {
     pub fn lift_in_expressions(&mut self, stmt: &mut SelectStatement) -> Vec<LiftedInExpression> {
         let mut lifted = Vec::new();
 
-        if let Some(ref mut where_clause) = stmt.where_clause {
-            let mut new_conditions = Vec::new();
+        let Some(where_clause) = &mut stmt.where_clause else {
+            return lifted;
+        };
 
-            for condition in &where_clause.conditions {
-                match &condition.expr {
-                    SqlExpression::InList { expr, values } if Self::is_complex_expression(expr) => {
-                        let column_alias = self.next_column_name();
-
-                        // Record what we're lifting
-                        lifted.push(LiftedInExpression {
-                            original_expr: expr.as_ref().clone(),
-                            alias: column_alias.clone(),
-                            values: values.clone(),
-                            is_not_in: false,
-                        });
-
-                        // Create new simple condition
-                        new_conditions.push(Condition {
-                            expr: SqlExpression::InList {
-                                expr: Box::new(SqlExpression::Column(ColumnRef::unquoted(
-                                    column_alias,
-                                ))),
-                                values: values.clone(),
-                            },
-                            connector: condition.connector.clone(),
-                        });
-                    }
-                    SqlExpression::NotInList { expr, values }
-                        if Self::is_complex_expression(expr) =>
-                    {
-                        let column_alias = self.next_column_name();
-
-                        // Record what we're lifting
-                        lifted.push(LiftedInExpression {
-                            original_expr: expr.as_ref().clone(),
-                            alias: column_alias.clone(),
-                            values: values.clone(),
-                            is_not_in: true,
-                        });
-
-                        // Create new simple condition
-                        new_conditions.push(Condition {
-                            expr: SqlExpression::NotInList {
-                                expr: Box::new(SqlExpression::Column(ColumnRef::unquoted(
-                                    column_alias,
-                                ))),
-                                values: values.clone(),
-                            },
-                            connector: condition.connector.clone(),
-                        });
-                    }
-                    _ => {
-                        // Keep condition as-is
-                        new_conditions.push(condition.clone());
-                    }
-                }
+        // Only an IN that is the whole predicate is lifted; one under AND / OR
+        // is evaluated in place, which gives the same rows.
+        let is_not_in = matches!(where_clause.expr, SqlExpression::NotInList { .. });
+        if let SqlExpression::InList { expr, values } | SqlExpression::NotInList { expr, values } =
+            &mut where_clause.expr
+        {
+            if Self::is_complex_expression(expr) {
+                let alias = self.next_column_name();
+                let column = SqlExpression::Column(ColumnRef::unquoted(alias.clone()));
+                lifted.push(LiftedInExpression {
+                    original_expr: std::mem::replace(&mut **expr, column),
+                    alias,
+                    values: values.clone(),
+                    is_not_in,
+                });
             }
-
-            // Update WHERE clause with simplified conditions
-            where_clause.conditions = new_conditions;
         }
 
         lifted
@@ -181,14 +141,10 @@ impl InOperatorLifter {
     /// Rewrite a query to lift IN expressions with function calls
     pub fn rewrite_query(&mut self, stmt: &mut SelectStatement) -> bool {
         // Check if we have any IN expressions to lift
-        let has_in_to_lift = if let Some(ref where_clause) = stmt.where_clause {
-            where_clause
-                .conditions
-                .iter()
-                .any(|c| Self::needs_in_lifting(&c.expr))
-        } else {
-            false
-        };
+        let has_in_to_lift = stmt
+            .where_clause
+            .as_ref()
+            .is_some_and(|w| Self::needs_in_lifting(&w.expr));
 
         if !has_in_to_lift {
             return false;

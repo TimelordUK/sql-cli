@@ -1,7 +1,7 @@
 use crate::query_plan::pipeline::ASTTransformer;
 use crate::sql::parser::ast::{
-    ColumnRef, Condition, LogicalOp, OrderByItem, PivotAggregate, QuoteStyle, SelectItem,
-    SelectStatement, SqlExpression, TableSource, WhenBranch,
+    ColumnRef, OrderByItem, PivotAggregate, QuoteStyle, SelectItem, SelectStatement, SqlExpression,
+    TableSource, WhenBranch,
 };
 use anyhow::{anyhow, Result};
 

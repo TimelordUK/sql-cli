@@ -70,9 +70,7 @@ impl IntoClauseRemover {
 
         // Remove from WHERE clause subqueries
         if let Some(mut where_clause) = statement.where_clause.take() {
-            for condition in &mut where_clause.conditions {
-                condition.expr = Self::remove_from_expression(condition.expr.clone());
-            }
+            where_clause.expr = Self::remove_from_expression(where_clause.expr);
             statement.where_clause = Some(where_clause);
         }
 
@@ -146,7 +144,7 @@ mod tests {
 
         // Precondition: the parser really did put an INTO on the inner query.
         let inner_into = |s: &SelectStatement| match &s.where_clause {
-            Some(w) => match &w.conditions[0].expr {
+            Some(w) => match &w.expr {
                 SqlExpression::InSubqueryTuple { subquery, .. } => subquery.into_table.clone(),
                 other => panic!("expected a tuple IN subquery, got {other:?}"),
             },

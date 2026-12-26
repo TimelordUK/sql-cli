@@ -32,7 +32,7 @@
 
 use crate::query_plan::pipeline::ASTTransformer;
 use crate::sql::parser::ast::{
-    CTEType, Condition, OrderByItem, SelectItem, SelectStatement, SqlExpression, WhereClause, CTE,
+    CTEType, OrderByItem, SelectItem, SelectStatement, SqlExpression, WhereClause, CTE,
 };
 use crate::sql::parser::walk;
 use anyhow::Result;
@@ -84,14 +84,7 @@ impl ILikeToLikeTransformer {
     /// Transform WHERE clause
     fn transform_where_clause(&self, where_clause: WhereClause) -> WhereClause {
         WhereClause {
-            conditions: where_clause
-                .conditions
-                .into_iter()
-                .map(|condition| Condition {
-                    expr: self.transform_expression(condition.expr),
-                    connector: condition.connector,
-                })
-                .collect(),
+            expr: self.transform_expression(where_clause.expr),
         }
     }
 
@@ -307,7 +300,7 @@ mod tests {
 
         let result = ILikeToLikeTransformer::new().transform_statement(stmt);
 
-        let cond = &result.where_clause.expect("where clause").conditions[0].expr;
+        let cond = &result.where_clause.expect("where clause").expr;
         let inner = match cond {
             SqlExpression::InSubqueryTuple { subquery, .. } => subquery,
             other => panic!("expected a tuple IN subquery, got {other:?}"),
@@ -316,7 +309,6 @@ mod tests {
             .where_clause
             .as_ref()
             .expect("inner where clause")
-            .conditions[0]
             .expr;
 
         let ops = ops_in(inner_cond);
@@ -369,25 +361,21 @@ mod tests {
         let mut stmt = SelectStatement::default();
 
         stmt.where_clause = Some(WhereClause {
-            conditions: vec![Condition {
-                expr: SqlExpression::BinaryOp {
-                    left: Box::new(SqlExpression::Column(ColumnRef::unquoted(
-                        "name".to_string(),
-                    ))),
-                    op: "ILIKE".to_string(),
-                    right: Box::new(SqlExpression::StringLiteral("%john%".to_string())),
-                },
-                connector: None,
-            }],
+            expr: SqlExpression::BinaryOp {
+                left: Box::new(SqlExpression::Column(ColumnRef::unquoted(
+                    "name".to_string(),
+                ))),
+                op: "ILIKE".to_string(),
+                right: Box::new(SqlExpression::StringLiteral("%john%".to_string())),
+            },
         });
 
         let mut transformer = ILikeToLikeTransformer::new();
         let result = transformer.transform(stmt).unwrap();
 
         let where_clause = result.where_clause.unwrap();
-        let condition = &where_clause.conditions[0];
 
-        match &condition.expr {
+        match &where_clause.expr {
             SqlExpression::BinaryOp { op, .. } => {
                 assert_eq!(op, "LIKE");
             }

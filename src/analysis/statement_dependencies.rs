@@ -200,9 +200,7 @@ impl DependencyAnalyzer {
 
         // Extract from WHERE clause (for subqueries)
         if let Some(where_clause) = &ast.where_clause {
-            for condition in &where_clause.conditions {
-                Self::extract_from_expression(&condition.expr, &mut refs)?;
-            }
+            Self::extract_from_expression(&where_clause.expr, &mut refs)?;
         }
 
         Ok(refs)

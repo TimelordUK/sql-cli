@@ -70,6 +70,4 @@ fn test_original_failing_query() {
 
     // Ensure WHERE clause is also parsed correctly
     assert!(stmt.where_clause.is_some());
-    let where_clause = stmt.where_clause.unwrap();
-    assert!(!where_clause.conditions.is_empty());
 }

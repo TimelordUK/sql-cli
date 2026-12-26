@@ -480,7 +480,7 @@ mod tests {
         let stmt = Parser::new("SELECT a FROM t WHERE outer_col IN (SELECT x FROM other)")
             .parse()
             .expect("should parse");
-        let cond = &stmt.where_clause.expect("where clause").conditions[0].expr;
+        let cond = &stmt.where_clause.expect("where clause").expr;
         assert_eq!(columns(cond), vec!["outer_col"]);
     }
 
@@ -523,7 +523,7 @@ mod tests {
         let stmt = Parser::new("SELECT a FROM t WHERE (a, b) IN (SELECT x, y FROM u)")
             .parse()
             .expect("should parse");
-        let cond = &stmt.where_clause.expect("where clause").conditions[0].expr;
+        let cond = &stmt.where_clause.expect("where clause").expr;
 
         let mut ctx = (Vec::<String>::new(), 0);
         visit_children_crossing(
