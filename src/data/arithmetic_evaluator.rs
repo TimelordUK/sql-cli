@@ -35,8 +35,8 @@ fn shared_registries() -> &'static EvaluatorRegistries {
     })
 }
 
-/// Evaluates SQL expressions to compute `DataValues` (for SELECT clauses)
-/// This is different from `RecursiveWhereEvaluator` which returns boolean
+/// Evaluates SQL expressions, for every clause: `evaluate` for a value,
+/// `evaluate_predicate` for a truth value.
 pub struct ArithmeticEvaluator<'a> {
     table: &'a DataTable,
     function_registry: Arc<FunctionRegistry>,
@@ -220,6 +220,17 @@ impl<'a> ArithmeticEvaluator<'a> {
                 expr
             )),
         }
+    }
+
+    /// Evaluate an expression as a predicate, NULL as UNKNOWN. A clause that
+    /// filters keeps a row only when this is TRUE, and should collapse it to a
+    /// `bool` no earlier than that: FALSE and UNKNOWN differ under NOT.
+    pub fn evaluate_predicate(
+        &mut self,
+        expr: &SqlExpression,
+        row_index: usize,
+    ) -> Result<Trilean> {
+        Trilean::from_value(&self.evaluate(expr, row_index)?)
     }
 
     /// Evaluate a column reference with proper table scoping
@@ -1318,8 +1329,7 @@ impl<'a> ArithmeticEvaluator<'a> {
         row_index: usize,
     ) -> Result<bool> {
         // A WHEN whose condition is UNKNOWN does not match, exactly like FALSE.
-        let value = self.evaluate(expr, row_index)?;
-        Ok(Trilean::from_value(&value)?.is_true())
+        Ok(self.evaluate_predicate(expr, row_index)?.is_true())
     }
 
     /// Evaluate a DATETIME constructor expression
@@ -1409,8 +1419,7 @@ pub(crate) fn compare_trilean(
     Trilean::from_bool(compare_with_op(left, right, op, case_insensitive))
 }
 
-/// `value LIKE pattern`, three-valued: the one implementation of LIKE, used by
-/// the value evaluator and by the WHERE evaluator's remaining legacy arm.
+/// `value LIKE pattern`, three-valued: the one implementation of LIKE.
 /// NULL on either side is UNKNOWN. A non-text operand is matched as the text
 /// sql-cli displays for it (D2 in docs/SQL_PARITY.md - DuckDB rejects LIKE on
 /// a number instead).

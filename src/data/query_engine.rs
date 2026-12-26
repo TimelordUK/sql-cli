@@ -12,10 +12,10 @@ use crate::data::data_view::DataView;
 use crate::data::datatable::{DataColumn, DataRow, DataTable, DataValue};
 use crate::data::group_by_expressions::GroupByExpressions;
 use crate::data::hash_join::HashJoinExecutor;
-use crate::data::recursive_where_evaluator::RecursiveWhereEvaluator;
 use crate::data::row_expanders::RowExpanderRegistry;
 use crate::data::subquery_executor::SubqueryExecutor;
 use crate::data::temp_table_registry::TempTableRegistry;
+use crate::data::where_predicate::reject_unlifted_windows;
 use crate::execution_plan::{ExecutionPlan, ExecutionPlanBuilder, StepType};
 use crate::sql::aggregates::{contains_aggregate, is_aggregate_compatible};
 use crate::sql::parser::ast::ColumnRef;
@@ -1607,7 +1607,7 @@ impl QueryEngine {
         // Start with all rows visible
         let mut visible_rows: Vec<usize> = (0..table.row_count()).collect();
 
-        // Apply WHERE clause filtering using recursive evaluator
+        // Apply WHERE clause filtering
         if let Some(where_clause) = &statement.where_clause {
             let total_rows = table.row_count();
             debug!("QueryEngine: Applying WHERE clause to {} rows", total_rows);
@@ -1622,46 +1622,31 @@ impl QueryEngine {
 
             let filter_start = Instant::now();
 
-            // Create evaluator ONCE before the loop for performance
-            let mut evaluator = if let Some(exec_ctx) = exec_context {
-                // The execution context is for alias resolution
-                RecursiveWhereEvaluator::with_exec_context(&table, exec_ctx, self.case_insensitive)
-            } else {
-                RecursiveWhereEvaluator::with_case_insensitive(&table, self.case_insensitive)
-            };
+            // With no rows there is nothing to rank wrongly, so an unlifted
+            // window function is only refused when it would be evaluated.
+            if total_rows > 0 {
+                reject_unlifted_windows(&where_clause.expr)?;
+            }
 
-            // Filter visible rows based on WHERE clause
+            // One evaluator for every row: its window-context cache only pays
+            // off if it outlives a single row.
+            let mut evaluator =
+                ArithmeticEvaluator::new(&table).with_case_insensitive(self.case_insensitive);
+            if let Some(exec_ctx) = exec_context {
+                evaluator = evaluator.with_table_aliases(exec_ctx.get_aliases());
+            }
+
             let mut filtered_rows = Vec::new();
             for row_idx in visible_rows {
-                // Only log for first few rows to avoid performance impact
-                if row_idx < 3 {
-                    debug!("QueryEngine: Evaluating WHERE clause for row {}", row_idx);
-                }
-
-                match evaluator.evaluate(where_clause, row_idx) {
-                    Ok(result) => {
-                        if row_idx < 3 {
-                            debug!("QueryEngine: Row {} WHERE result: {}", row_idx, result);
-                        }
-                        // THE semantic boundary for three-valued logic: a row
-                        // survives WHERE only if the predicate is TRUE.
-                        // UNKNOWN is dropped, exactly like FALSE. This is the
-                        // one place a Trilean may become a bool — collapsing
-                        // any earlier is what P18/P19 are made of.
-                        if result.is_true() {
-                            filtered_rows.push(row_idx);
-                        }
-                    }
-                    Err(e) => {
-                        if row_idx < 3 {
-                            debug!(
-                                "QueryEngine: WHERE evaluation error for row {}: {}",
-                                row_idx, e
-                            );
-                        }
-                        // Propagate WHERE clause errors instead of silently ignoring them
-                        return Err(e);
-                    }
+                // A row survives WHERE only if the predicate is TRUE: UNKNOWN
+                // is dropped, exactly like FALSE. This is where the Trilean may
+                // become a bool - collapsing any earlier is what P18/P19 are
+                // made of.
+                if evaluator
+                    .evaluate_predicate(&where_clause.expr, row_idx)?
+                    .is_true()
+                {
+                    filtered_rows.push(row_idx);
                 }
             }
 

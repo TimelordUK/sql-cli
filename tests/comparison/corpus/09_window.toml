@@ -307,10 +307,10 @@ data = "international_sales.csv"
 sql = "SELECT region, amount FROM international_sales QUALIFY ROW_NUMBER() OVER (PARTITION BY region ORDER BY amount DESC) = 1 ORDER BY region"
 expect = "GAP"
 # P15: "Expected column name, got: WindowFunction { ... }" from
-# `recursive_where_evaluator.rs`. The design is ExpressionLifter-first — window
+# WHERE (now `where_predicate.rs`). The design is ExpressionLifter-first — window
 # functions are hoisted to a CTE column, then QUALIFY becomes a WHERE on that
 # column. But the lifter only walks the SELECT list, so a window function
-# written inline in QUALIFY is never lifted and arrives at the WHERE evaluator
+# written inline in QUALIFY is never lifted and arrives at the WHERE filter
 # as a raw WindowFunction. Fix site is `expression_lifter`, not QUALIFY.
 
 [[case]]
@@ -337,9 +337,9 @@ expect = "OURS_ONLY"
 # we returned **zero rows** with a success exit code, and it is OURS_ONLY now
 # that we return the correct top-2 per region. `--check` cannot tell those two
 # apart, so it cannot catch a regression here. The regression test that can is
-# `bare_value_predicate_tests` in src/data/recursive_where_evaluator.rs.
+# `bare_value_predicate_tests` in src/data/where_predicate.rs.
 #
 # Keep expect = "OURS_ONLY". Do NOT read a green run as evidence this still
-# works; if you change the WHERE evaluator or ExpressionLifter, run that Rust
+# works; if you change WHERE filtering or ExpressionLifter, run that Rust
 # module. The original note here blamed the lifter for not walking WHERE -- it
 # does; see P37 in docs/SQL_PARITY.md for the actual cause.

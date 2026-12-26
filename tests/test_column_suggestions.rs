@@ -126,7 +126,7 @@ fn test_where_clause_column_suggestions() {
 
     assert!(result.is_err());
     let error_msg = result.unwrap_err().to_string();
-    // The WHERE clause errors come from RecursiveWhereEvaluator, check if it contains column not found
+    // The WHERE clause errors come from ArithmeticEvaluator, check if it contains column not found
     assert!(
         error_msg.contains("total_amout") || error_msg.contains("total_amount"),
         "Error should mention the column name, got: {error_msg}"

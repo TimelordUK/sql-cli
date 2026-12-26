@@ -7,13 +7,13 @@
 //! is `TRUE`**. That deferred collapse is the whole point: `NOT UNKNOWN` is
 //! `UNKNOWN` (still not kept), whereas `!false` is `true` (kept, wrongly).
 //!
-//! The WHERE evaluator historically returned `Result<bool>`, so `UNKNOWN` could
+//! WHERE historically had its own evaluator, which returned `Result<bool>`, so `UNKNOWN` could
 //! not be represented at all and `NOT` / `NOT IN` flipped it into `TRUE` —
 //! producing extra rows. See findings P18/P19 in `docs/SQL_PARITY.md`.
 //!
-//! Both evaluators now use it: the WHERE evaluator returns `Trilean` directly
-//! (R10), and the value evaluator computes predicates as `DataValue`s with NULL
-//! standing for UNKNOWN, crossing over through `from_value` / `to_value` (R13).
+//! `ArithmeticEvaluator` computes predicates as `DataValue`s with NULL standing
+//! for UNKNOWN, crossing over through `from_value` / `to_value`; its
+//! `evaluate_predicate` is where a filtering clause reads the result (R13).
 
 use crate::data::datatable::DataValue;
 use std::fmt;

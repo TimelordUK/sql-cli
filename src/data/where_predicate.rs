@@ -1,104 +1,14 @@
-use crate::data::arithmetic_evaluator::ArithmeticEvaluator;
-use crate::data::datatable::{DataTable, DataValue};
-use crate::data::query_engine::ExecutionContext;
-use crate::data::trilean::Trilean;
-use crate::sql::recursive_parser::{SqlExpression, WhereClause};
+//! What `WHERE` checks about its predicate before `ArithmeticEvaluator`, the one
+//! expression evaluator, runs it over the rows.
+
+use crate::sql::recursive_parser::SqlExpression;
 use anyhow::{anyhow, Result};
-use std::cell::RefCell;
-
-/// Evaluates WHERE clauses from `recursive_parser` directly against `DataTable`
-pub struct RecursiveWhereEvaluator<'a, 'exec> {
-    table: &'a DataTable,
-    case_insensitive: bool,
-    exec_context: Option<&'exec ExecutionContext>,
-    /// One `ArithmeticEvaluator` for the whole evaluation, built on first use.
-    /// Constructing one builds the function and aggregate registries, and its
-    /// window-context cache only pays off if it outlives a single row -- a
-    /// fresh evaluator per row made an inline window predicate quadratic.
-    arithmetic: RefCell<Option<ArithmeticEvaluator<'a>>>,
-}
-
-impl<'a, 'exec> RecursiveWhereEvaluator<'a, 'exec> {
-    #[must_use]
-    pub fn new(table: &'a DataTable) -> RecursiveWhereEvaluator<'a, 'static> {
-        Self::with_case_insensitive(table, false)
-    }
-
-    #[must_use]
-    pub fn with_case_insensitive(
-        table: &'a DataTable,
-        case_insensitive: bool,
-    ) -> RecursiveWhereEvaluator<'a, 'static> {
-        RecursiveWhereEvaluator {
-            table,
-            case_insensitive,
-            exec_context: None,
-            arithmetic: RefCell::new(None),
-        }
-    }
-
-    /// Create evaluator with execution context for alias resolution
-    pub fn with_exec_context(
-        table: &'a DataTable,
-        exec_context: &'exec ExecutionContext,
-        case_insensitive: bool,
-    ) -> Self {
-        Self {
-            table,
-            case_insensitive,
-            exec_context: Some(exec_context),
-            arithmetic: RefCell::new(None),
-        }
-    }
-
-    /// Evaluate a WHERE clause for a specific row
-    pub fn evaluate(&mut self, where_clause: &WhereClause, row_index: usize) -> Result<Trilean> {
-        self.evaluate_expression(&where_clause.expr, row_index)
-    }
-
-    /// Every predicate shape - comparisons, IN, BETWEEN, LIKE, method calls,
-    /// AND / OR / NOT, CASE, and a bare value used as a predicate - is the value
-    /// evaluator's (R13 slice 4). WHERE keeps only what the value evaluator
-    /// must not do quietly: evaluate an unlifted window function (P15).
-    fn evaluate_expression(&mut self, expr: &SqlExpression, row_index: usize) -> Result<Trilean> {
-        reject_unlifted_windows(expr)?;
-        self.evaluate_delegated(expr, row_index)
-    }
-
-    /// Evaluate a value expression with the evaluation's shared
-    /// `ArithmeticEvaluator` (see the `arithmetic` field for why it is shared).
-    fn evaluate_arithmetic(&self, expr: &SqlExpression, row_index: usize) -> Result<DataValue> {
-        let mut slot = self.arithmetic.borrow_mut();
-        slot.get_or_insert_with(|| {
-            let evaluator =
-                ArithmeticEvaluator::new(self.table).with_case_insensitive(self.case_insensitive);
-            // The same aliases WHERE's own column operands resolve through,
-            // so `i.a` means the same column inside an expression operand.
-            match self.exec_context {
-                Some(exec_ctx) => evaluator.with_table_aliases(exec_ctx.get_aliases()),
-                None => evaluator,
-            }
-        })
-        .evaluate(expr, row_index)
-    }
-
-    /// Evaluate a predicate with the value evaluator and read its truth value
-    /// back, NULL as UNKNOWN (R13 slice 4). An arm that delegates here has no
-    /// rules of its own left in this file: the value evaluator's arm is the
-    /// only implementation, and this is the one place its answer crosses back
-    /// into a `Trilean`.
-    fn evaluate_delegated(&self, expr: &SqlExpression, row_index: usize) -> Result<Trilean> {
-        let value = self.evaluate_arithmetic(expr, row_index)?;
-        Trilean::from_value(&value)
-    }
-}
 
 /// A raw window function in a WHERE operand was not lifted to a CTE column.
 /// Evaluating it would compute the window over the rows the WHERE is still
 /// filtering, so an inline `QUALIFY ROW_NUMBER() OVER (...) = 1` combined with
-/// a WHERE would silently rank the unfiltered table (P15). The value evaluator
-/// would evaluate one quietly, so this check stays on WHERE's side of every arm
-/// that delegates to it.
+/// a WHERE would silently rank the unfiltered table (P15). `ArithmeticEvaluator`
+/// would evaluate one quietly, so WHERE has to refuse it first.
 fn reject_unlifted_window(expr: &SqlExpression) -> Result<()> {
     match expr {
         SqlExpression::WindowFunction { name, .. } => Err(anyhow!(
@@ -108,13 +18,10 @@ fn reject_unlifted_window(expr: &SqlExpression) -> Result<()> {
     }
 }
 
-/// `reject_unlifted_window` for a whole predicate handed to the value evaluator
-/// in one piece. It walks the predicate's own structure - AND / OR / NOT, CASE
-/// conditions and results - to the operands WHERE used to guard one at a time,
-/// because the value evaluator does not come back to WHERE on the way down.
-/// Unlike the leaf-by-leaf guard it also looks inside CASE branches no row
-/// happens to reach, which only ever turns a latent P15 defect into an error.
-fn reject_unlifted_windows(expr: &SqlExpression) -> Result<()> {
+/// `reject_unlifted_window` for a whole predicate. It walks the predicate's own
+/// structure - AND / OR / NOT, CASE conditions and results - down to the
+/// operands, including CASE branches no row happens to reach.
+pub fn reject_unlifted_windows(expr: &SqlExpression) -> Result<()> {
     match expr {
         SqlExpression::WindowFunction { name, .. } => Err(anyhow!(
             "Window function {name} cannot be used directly as a predicate (the expression was not lifted to a CTE column)"
@@ -167,13 +74,35 @@ fn reject_unlifted_windows(expr: &SqlExpression) -> Result<()> {
 }
 
 /// Operators whose result is a truth value - the comparisons, LIKE and the NULL
-/// tests - which WHERE hands whole to the value evaluator. Expects the operator
-/// already upper-cased.
+/// tests. Expects the operator already upper-cased.
 fn is_predicate_operator(op_upper: &str) -> bool {
     matches!(
         op_upper,
         "=" | "!=" | "<>" | "<" | "<=" | ">" | ">=" | "LIKE" | "IS NULL" | "IS NOT NULL"
     )
+}
+
+#[cfg(test)]
+mod test_support {
+    use super::reject_unlifted_windows;
+    use crate::data::arithmetic_evaluator::ArithmeticEvaluator;
+    use crate::data::trilean::Trilean;
+    use crate::sql::recursive_parser::Parser;
+    use anyhow::Result;
+
+    /// The truth value of `WHERE <predicate>` for one row, by the engine's own
+    /// steps: the window guard, then the evaluator.
+    pub fn try_eval(
+        mut evaluator: ArithmeticEvaluator,
+        predicate: &str,
+        row: usize,
+    ) -> Result<Trilean> {
+        let sql = format!("SELECT * FROM t WHERE {predicate}");
+        let statement = Parser::new(&sql).parse().expect("failed to parse");
+        let where_clause = statement.where_clause.expect("expected a WHERE clause");
+        reject_unlifted_windows(&where_clause.expr)?;
+        evaluator.evaluate_predicate(&where_clause.expr, row)
+    }
 }
 
 #[cfg(test)]
@@ -190,9 +119,10 @@ mod three_valued_logic_tests {
     //! They also run without DuckDB, unlike the corpus cases in
     //! `tests/comparison/corpus/` that pin the same behaviour end to end.
 
-    use super::*;
-    use crate::data::datatable::{DataColumn, DataRow};
-    use crate::sql::recursive_parser::Parser;
+    use super::test_support::try_eval;
+    use crate::data::arithmetic_evaluator::ArithmeticEvaluator;
+    use crate::data::datatable::{DataColumn, DataRow, DataTable, DataValue};
+    use crate::data::trilean::Trilean;
 
     /// Rows: 0 = score 50, 1 = score 30, 2 = score NULL.
     fn table_with_nulls() -> DataTable {
@@ -228,15 +158,7 @@ mod three_valued_logic_tests {
 
     /// Evaluate a WHERE clause against one row and return its truth value.
     fn eval(table: &DataTable, predicate: &str, row: usize) -> Trilean {
-        let sql = format!("SELECT * FROM t WHERE {predicate}");
-        let mut parser = Parser::new(&sql);
-        let statement = parser.parse().expect("failed to parse");
-        let where_clause = statement.where_clause.expect("expected a WHERE clause");
-
-        let mut evaluator = RecursiveWhereEvaluator::new(table);
-        evaluator
-            .evaluate(&where_clause, row)
-            .expect("evaluation failed")
+        try_eval(ArithmeticEvaluator::new(table), predicate, row).expect("evaluation failed")
     }
 
     // --- P18: `= NULL` yields UNKNOWN, never a match ---
@@ -386,9 +308,10 @@ mod bare_value_predicate_tests {
     //! it: the defect was never window-specific. `WHERE true` returned no rows
     //! for the same reason.
 
-    use super::*;
-    use crate::data::datatable::{DataColumn, DataRow};
-    use crate::sql::recursive_parser::Parser;
+    use super::test_support::try_eval;
+    use crate::data::arithmetic_evaluator::ArithmeticEvaluator;
+    use crate::data::datatable::{DataColumn, DataRow, DataTable, DataValue};
+    use crate::data::trilean::Trilean;
 
     /// Rows: 0 = (true, 1, "x"), 1 = (false, 0, ""), 2 = (NULL, NULL, NULL).
     ///
@@ -428,15 +351,7 @@ mod bare_value_predicate_tests {
     }
 
     fn eval(table: &DataTable, predicate: &str, row: usize) -> Trilean {
-        let sql = format!("SELECT * FROM t WHERE {predicate}");
-        let mut parser = Parser::new(&sql);
-        let statement = parser.parse().expect("failed to parse");
-        let where_clause = statement.where_clause.expect("expected a WHERE clause");
-
-        let mut evaluator = RecursiveWhereEvaluator::new(table);
-        evaluator
-            .evaluate(&where_clause, row)
-            .expect("evaluation failed")
+        try_eval(ArithmeticEvaluator::new(table), predicate, row).expect("evaluation failed")
     }
 
     // --- P37: the shapes that used to be FALSE for every row ---
@@ -491,14 +406,8 @@ mod bare_value_predicate_tests {
     #[test]
     fn an_unlifted_window_function_errors_rather_than_filtering_everything() {
         let t = table_with_flags();
-        let sql = "SELECT * FROM t WHERE ROW_NUMBER() OVER (ORDER BY n)";
-        let mut parser = Parser::new(sql);
-        let statement = parser.parse().expect("failed to parse");
-        let where_clause = statement.where_clause.expect("expected a WHERE clause");
-
-        let mut evaluator = RecursiveWhereEvaluator::new(&t);
-        let err = evaluator
-            .evaluate(&where_clause, 0)
+        let predicate = "ROW_NUMBER() OVER (ORDER BY n)";
+        let err = try_eval(ArithmeticEvaluator::new(&t), predicate, 0)
             .expect_err("a raw window function in WHERE must not evaluate quietly");
         assert!(
             err.to_string().contains("ROW_NUMBER"),
@@ -515,9 +424,11 @@ mod operand_resolution_tests {
     //! predicate was UNKNOWN on every row. Asserting the `Trilean` per row keeps
     //! UNKNOWN and FALSE apart, which a row count could not.
 
-    use super::*;
-    use crate::data::datatable::{DataColumn, DataRow};
-    use crate::sql::recursive_parser::Parser;
+    use crate::data::arithmetic_evaluator::ArithmeticEvaluator;
+    use crate::data::datatable::{DataColumn, DataRow, DataTable, DataValue};
+    use crate::data::query_engine::ExecutionContext;
+    use crate::data::trilean::Trilean;
+    use anyhow::Result;
 
     /// Rows: 0 = (1, 3), 1 = (5, 4), 2 = (6, NULL).
     fn pairs() -> DataTable {
@@ -536,10 +447,7 @@ mod operand_resolution_tests {
     }
 
     fn try_eval(table: &DataTable, predicate: &str, row: usize) -> Result<Trilean> {
-        let sql = format!("SELECT * FROM t WHERE {predicate}");
-        let statement = Parser::new(&sql).parse().expect("failed to parse");
-        let where_clause = statement.where_clause.expect("expected a WHERE clause");
-        RecursiveWhereEvaluator::new(table).evaluate(&where_clause, row)
+        super::test_support::try_eval(ArithmeticEvaluator::new(table), predicate, row)
     }
 
     fn eval(table: &DataTable, predicate: &str, row: usize) -> Trilean {
@@ -682,12 +590,8 @@ mod operand_resolution_tests {
         let mut ctx = ExecutionContext::new();
         ctx.register_alias("i".to_string(), "items".to_string());
         let eval = |predicate: &str, row: usize| {
-            let sql = format!("SELECT * FROM joined WHERE {predicate}");
-            let statement = Parser::new(&sql).parse().expect("failed to parse");
-            let where_clause = statement.where_clause.expect("expected a WHERE clause");
-            RecursiveWhereEvaluator::with_exec_context(&t, &ctx, false)
-                .evaluate(&where_clause, row)
-                .expect("evaluation failed")
+            let evaluator = ArithmeticEvaluator::new(&t).with_table_aliases(ctx.get_aliases());
+            super::test_support::try_eval(evaluator, predicate, row).expect("evaluation failed")
         };
         // (predicate, correct answer for row 0, answer today if it differs)
         for (predicate, correct, known) in [

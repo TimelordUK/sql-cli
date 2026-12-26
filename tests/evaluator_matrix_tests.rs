@@ -1,11 +1,10 @@
 //! R13 slice 1 — the evaluator matrix.
 //!
-//! The engine has two evaluators for the same expression tree, and they do not
-//! share rules (docs/ENGINE_REFACTORING.md § R13):
-//!
-//! - `RecursiveWhereEvaluator` — predicate → `Trilean`, serves `WHERE`.
-//! - `ArithmeticEvaluator` — expression → `DataValue`, serves `SELECT`,
-//!   `HAVING`, join conditions and, since P46, WHERE operands.
+//! The engine had two evaluators for the same expression tree, and they did not
+//! share rules (docs/ENGINE_REFACTORING.md § R13). Since slice 6d there is one,
+//! `ArithmeticEvaluator`, read two ways: `evaluate_predicate` → `Trilean` for
+//! `WHERE`, and `evaluate` → `DataValue` for everything else. The two columns
+//! stay so that a clause growing its own rules again shows up here.
 //!
 //! This runs every predicate below through **both**, on every row of a table
 //! built so that each operand is NULL somewhere, and compares each answer with
@@ -24,7 +23,6 @@
 use sql_cli::data::arithmetic_evaluator::ArithmeticEvaluator;
 use sql_cli::data::datatable::{DataColumn, DataRow, DataTable, DataValue};
 use sql_cli::data::query_engine::QueryEngine;
-use sql_cli::data::recursive_where_evaluator::RecursiveWhereEvaluator;
 use sql_cli::data::trilean::Trilean;
 use sql_cli::sql::parser::ast::SelectItem;
 use sql_cli::sql::recursive_parser::Parser;
@@ -129,9 +127,9 @@ const EXPECTED_CASE_INSENSITIVE: &[(&str, &str)] = &[
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Evaluator {
-    /// `RecursiveWhereEvaluator`, as `WHERE <predicate>`.
+    /// `evaluate_predicate`, as `WHERE <predicate>`.
     Where,
-    /// `ArithmeticEvaluator`, as `SELECT (<predicate>) AS v`.
+    /// `evaluate`, as `SELECT (<predicate>) AS v`.
     Value,
     /// `HAVING <predicate>` through `QueryEngine`, each row a group of its
     /// own. `T` the group is kept, `F` dropped - FALSE and UNKNOWN both drop
@@ -561,12 +559,14 @@ fn observe_where(table: &DataTable, predicate: &str, case_insensitive: bool) -> 
         .parse()
         .unwrap_or_else(|e| panic!("parse failed for {sql}: {e}"));
     let where_clause = statement.where_clause.expect("expected a WHERE clause");
-    let mut evaluator = RecursiveWhereEvaluator::with_case_insensitive(table, case_insensitive);
+    let mut evaluator = ArithmeticEvaluator::new(table).with_case_insensitive(case_insensitive);
     (0..table.row_count())
-        .map(|row| match evaluator.evaluate(&where_clause, row) {
-            Ok(t) => trilean_char(t),
-            Err(_) => 'E',
-        })
+        .map(
+            |row| match evaluator.evaluate_predicate(&where_clause.expr, row) {
+                Ok(t) => trilean_char(t),
+                Err(_) => 'E',
+            },
+        )
         .collect()
 }
 
