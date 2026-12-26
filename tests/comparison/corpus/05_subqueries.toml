@@ -6,6 +6,44 @@ id = "scalar_subquery_uncorrelated"
 data = "international_sales.csv"
 sql = "SELECT region, amount, (SELECT MAX(amount) FROM international_sales) AS mx FROM international_sales"
 
+# --- P69: a scalar subquery that finds no row is NULL ---
+# The NULL then follows three-valued logic, so it is cased where UNKNOWN and
+# FALSE differ (under NOT) and where the NULL itself is visible.
+
+[[case]]
+id = "scalar_subquery_no_rows_in_where"
+data = "trades.csv"
+sql = "SELECT symbol, price FROM trades WHERE price > (SELECT price FROM trades WHERE symbol = 'NOPE')"
+
+[[case]]
+id = "scalar_subquery_no_rows_under_not"
+data = "trades.csv"
+sql = "SELECT symbol, price FROM trades WHERE NOT (price > (SELECT price FROM trades WHERE symbol = 'NOPE'))"
+
+[[case]]
+id = "scalar_subquery_no_rows_is_null"
+data = "trades.csv"
+sql = "SELECT symbol, price FROM trades WHERE (SELECT price FROM trades WHERE symbol = 'NOPE') IS NULL"
+
+[[case]]
+id = "scalar_subquery_no_rows_in_select"
+data = "trades.csv"
+sql = "SELECT symbol, (SELECT price FROM trades WHERE symbol = 'NOPE') AS missing, COALESCE((SELECT price FROM trades WHERE symbol = 'NOPE'), 0) AS filled FROM trades"
+
+[[case]]
+id = "scalar_subquery_many_rows"
+data = "trades.csv"
+sql = "SELECT symbol FROM trades WHERE price > (SELECT price FROM trades)"
+# Guard: only "no rows" became NULL. More than one row is an error in both.
+expect = "BOTH_ERR"
+
+[[case]]
+id = "scalar_subquery_two_columns_no_rows"
+data = "trades.csv"
+sql = "SELECT symbol FROM trades WHERE price > (SELECT price, volume FROM trades WHERE symbol = 'NOPE')"
+# Guard: two columns are an error even when there is no row to read.
+expect = "BOTH_ERR"
+
 [[case]]
 id = "derived_table"
 data = "international_sales.csv"
