@@ -237,3 +237,6 @@ mod asterisk_expansion;
 
 #[path = "evaluator_matrix_tests.rs"]
 mod evaluator_matrix_tests;
+
+#[path = "formatter_roundtrip_tests.rs"]
+mod formatter_roundtrip_tests;
