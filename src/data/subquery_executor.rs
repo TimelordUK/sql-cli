@@ -424,10 +424,10 @@ impl SubqueryExecutor {
             &self.cte_context,
         )?;
 
-        // Scalar subquery must return exactly one row and one column
-        if result_view.row_count() != 1 {
+        // One value at most. No row at all is NULL, not an error (P69).
+        if result_view.row_count() > 1 {
             return Err(anyhow!(
-                "Scalar subquery returned {} rows, expected exactly 1",
+                "Scalar subquery returned {} rows, expected at most 1",
                 result_view.row_count()
             ));
         }

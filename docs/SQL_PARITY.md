@@ -65,8 +65,8 @@ session apiece to fix properly, so **discovery is paused and the effort moves to
 picking them off**. Widen the corpus again when the open list is short, or
 opportunistically when a fix needs a case that doesn't exist yet.
 
-Corpus coverage today: tiers 01–10, **252 cases** (229 AGREE / 3 DIFFER /
-13 GAP / 1 OURS_ONLY / 6 BOTH_ERR as of 2026-12-25, after [P60](#p60),
+Corpus coverage today: tiers 01–10, **258 cases** (233 AGREE / 3 DIFFER /
+13 GAP / 1 OURS_ONLY / 8 BOTH_ERR as of 2026-12-26, after [P69](#p69); before that [P60](#p60),
 [P66](#p66), [P14](#p14), [P22](#p22), [P23](#p23), [P32](#p32), [P47](#p47) and [P65](#p65); before that,
 2026-10-10, [P63](#p63) and
 [P64](#p64) fixed the single-equality hash join's RIGHT layout and its operand
@@ -183,8 +183,9 @@ engine's builtins.
    queries run: budget for the finding underneath rather than assuming the
    bucket goes straight to AGREE.
 
-P3 (correlated subqueries) stays gated on the R7/R6 structural work in
-[`ENGINE_REFACTORING.md`](ENGINE_REFACTORING.md) and is not part of this queue.
+[P3](#p3) (correlated subqueries) is the active item from 2026-12-26: four PRs, planned
+in its entry, which take R6 and R7 in
+[`ENGINE_REFACTORING.md`](ENGINE_REFACTORING.md) along with it.
 
 ## Status legend
 
@@ -285,6 +286,26 @@ annotation be removed.
   [R2](ENGINE_REFACTORING.md) (traversal helpers, needed before the `EXISTS`
   variant can be added safely) and [R6](ENGINE_REFACTORING.md) (the existing
   correlation analyzer is unwired and untested).
+- **Plan (agreed 2026-12-26), one PR each:**
+  1. A scalar subquery with no rows is NULL — [P69](#p69). Correlation makes
+     "no matching rows" ordinary, so this comes first.
+  2. Parse `[NOT] EXISTS`; it works uncorrelated, and a correlated one is a
+     clear error.
+  3. Detect correlation ([R6](ENGINE_REFACTORING.md#r6), with real tests) and
+     make every correlated subquery an error instead of today's silent wrong
+     answer. AGREE drops by one: `in_subquery_correlated` matches only by
+     coincidence.
+  4. Run correlated subqueries per outer row in WHERE and SELECT: put the outer
+     row's values into the subquery as literals, run it, and remember the result
+     per distinct set of values. Uncorrelated ones keep the up-front pass.
+     HAVING and JOIN ON stay an error for now.
+- **Decided with the plan:**
+  - *Outer columns must be qualified at first* (`t.symbol`). A bare name found
+    only in the outer table stays "column not found"; supporting it needs the
+    inner table's columns before the subquery runs, so it is a later PR.
+  - *P3 goes before [R14](ENGINE_REFACTORING.md#r14).* Outer values are filled in
+    before the inner query resolves any column, so P3 needs no shared resolver.
+    Rejecting unknown prefixes ([P49](#p49)) waits for R14.
 
 ### P4 — Self-join of the base table fails to resolve
 - **Status:** 🟢 FIXED (2026-07-11)
@@ -2927,6 +2948,21 @@ out of date.
   the lifter does not fire. Check the speed of a long list first, which is what
   its description claims to be for.
 - **Found:** 2026-12-26, checking R13 slice 6d for behaviour changes.
+
+---
+
+### P69 — A scalar subquery that finds no row is an error instead of NULL
+- **Status:** ✅ FIXED 2026-12-26 — first PR of the [P3](#p3) plan
+- **Corpus:** `05_subqueries.toml :: scalar_subquery_no_rows_in_where`,
+  `_under_not`, `_is_null`, `_in_select` (all GAP → AGREE). Guards, BOTH_ERR
+  before and after: `scalar_subquery_many_rows`,
+  `scalar_subquery_two_columns_no_rows`.
+- **Was:** `price > (SELECT price FROM trades WHERE symbol = 'NOPE')` failed with
+  "Scalar subquery returned 0 rows, expected exactly 1".
+- **Fix:** `execute_scalar_subquery` (`src/data/subquery_executor.rs`) rejects
+  only *more* than one row. The NULL then behaves as any other: UNKNOWN in a
+  comparison, still UNKNOWN under NOT.
+- **Found:** 2026-12-26, probing for the P3 plan.
 
 ---
 
