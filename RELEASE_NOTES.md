@@ -1,23 +1,35 @@
-# SQL CLI v1.86.0
+# SQL CLI v1.87.0
 
-**Release Date:** December 25, 2026
+**Release Date:** December 26, 2026
 
 ## 📊 Release Overview
-- **Commits in this release:** 2
-- **Files updated:** 8
+- **Commits in this release:** 7
+- **Files updated:** 38
 
 ## ✨ Highlights
 
 ## 📝 Changes by Category
 
+### 🚀 New Features
+- [NOT] EXISTS for uncorrelated subqueries (P3 step 2)
+
 ### 🐛 Bug Fixes
-- grouped queries output exactly their SELECT list (P60, P66)
+- a scalar subquery with no rows is NULL (P69)
+
+### 🔧 Refactoring
+- retire RecursiveWhereEvaluator (R13 slice 6d)
+- WhereClause is one expression tree (R13 slice 6d)
 
 <details>
 <summary>📋 View all commits</summary>
 
-- Merge pull request #107 from TimelordUK/fix/p60-p66-group-by-output (TimelordUK)
-- fix(parity): grouped queries output exactly their SELECT list (P60, P66) (TimelordUK)
+- Merge pull request #110 from TimelordUK/feat/p3-exists (TimelordUK)
+- feat(sql): [NOT] EXISTS for uncorrelated subqueries (P3 step 2) (TimelordUK)
+- Merge pull request #109 from TimelordUK/fix/p3-scalar-subquery-no-rows (TimelordUK)
+- fix(parity): a scalar subquery with no rows is NULL (P69) (TimelordUK)
+- Merge pull request #108 from TimelordUK/refactor/r13-slice6d-retire-where-evaluator (TimelordUK)
+- refactor(evaluator): retire RecursiveWhereEvaluator (R13 slice 6d) (TimelordUK)
+- refactor(ast): WhereClause is one expression tree (R13 slice 6d) (TimelordUK)
 
 </details>
 
