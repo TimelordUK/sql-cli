@@ -109,45 +109,11 @@ where
                 let args = parser.parse_method_args()?;
                 parser.consume(Token::RightParen)?;
 
-                // Support chained method calls
-                left = match left {
-                    SqlExpression::Column(obj) => {
-                        // First method call on a column
-                        debug!(
-                            column = %obj,
-                            method = %name_str,
-                            "Creating method call on column"
-                        );
-                        SqlExpression::MethodCall {
-                            object: obj.name,
-                            method: name_str,
-                            args,
-                        }
-                    }
-                    SqlExpression::MethodCall { .. } | SqlExpression::ChainedMethodCall { .. } => {
-                        // Chained method call on a previous method call
-                        debug!(
-                            method = %name_str,
-                            "Creating chained method call"
-                        );
-                        SqlExpression::ChainedMethodCall {
-                            base: Box::new(left),
-                            method: name_str,
-                            args,
-                        }
-                    }
-                    _ => {
-                        // Method call on any other expression
-                        debug!(
-                            method = %name_str,
-                            "Creating method call on expression"
-                        );
-                        SqlExpression::ChainedMethodCall {
-                            base: Box::new(left),
-                            method: name_str,
-                            args,
-                        }
-                    }
+                // Any receiver: a column, a previous call, or another expression
+                left = SqlExpression::MethodCall {
+                    base: Box::new(left),
+                    method: name_str,
+                    args,
                 };
             } else {
                 // This is a qualified column name (table.column or alias.column)

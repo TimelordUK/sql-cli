@@ -152,12 +152,8 @@ pub enum SqlExpression {
         minute: Option<u32>,
         second: Option<u32>,
     },
+    /// `base.method(args)`. The base is a column, or any other expression.
     MethodCall {
-        object: String,
-        method: String,
-        args: Vec<SqlExpression>,
-    },
-    ChainedMethodCall {
         base: Box<SqlExpression>,
         method: String,
         args: Vec<SqlExpression>,

@@ -120,7 +120,9 @@ where
                                 "Method call",
                             );
                             Ok(SqlExpression::MethodCall {
-                                object: id_clone,
+                                base: Box::new(SqlExpression::Column(ColumnRef::unquoted(
+                                    id_clone,
+                                ))),
                                 method: next_id,
                                 args,
                             })

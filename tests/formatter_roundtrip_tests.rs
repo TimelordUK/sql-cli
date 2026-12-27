@@ -169,7 +169,7 @@ const CONSTRUCTS: &[(Expect, &str)] = &[
     (Keeps, "SELECT * FROM t WHERE a.Contains('x')"),
     (Keeps, "SELECT * FROM t WHERE a.Trim().StartsWith('x')"),
     (Keeps, "SELECT * FROM t x WHERE x.a.Contains('b')"),
-    (Broken("F10"), "SELECT * FROM t WHERE \"my col\".Contains('x')"),
+    (Keeps, "SELECT * FROM t WHERE \"my col\".Contains('x')"),
     (Keeps, "SELECT a.Length() AS n FROM t"),
     (Keeps, "SELECT CASE WHEN a > 1 THEN 'x' ELSE 'y' END AS c FROM t"),
     (Keeps, "SELECT CASE WHEN a > 1 THEN 'x' END AS c FROM t"),

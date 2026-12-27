@@ -140,20 +140,6 @@ pub fn format_expression_ast(expr: &SqlExpression) -> String {
                 format!("FunctionCall {{ name: \"{name}\", args: [{args_str}] }}")
             }
         }
-        SqlExpression::MethodCall {
-            object,
-            method,
-            args,
-        } => {
-            let args_str = args
-                .iter()
-                .map(format_expression_ast)
-                .collect::<Vec<_>>()
-                .join(", ");
-            format!(
-                "MethodCall {{ object: \"{object}\", method: \"{method}\", args: [{args_str}] }}"
-            )
-        }
         SqlExpression::InList { expr, values } => {
             let values_str = values
                 .iter()
@@ -225,14 +211,14 @@ pub fn format_expression_ast(expr: &SqlExpression) -> String {
                 .join(", ");
             format!("WindowFunction {{ name: \"{name}\", args: [{args_str}], window_spec: ... }}")
         }
-        SqlExpression::ChainedMethodCall { base, method, args } => {
+        SqlExpression::MethodCall { base, method, args } => {
             let args_str = args
                 .iter()
                 .map(format_expression_ast)
                 .collect::<Vec<_>>()
                 .join(", ");
             format!(
-                "ChainedMethodCall {{ base: {}, method: \"{method}\", args: [{args_str}] }}",
+                "MethodCall {{ base: {}, method: \"{method}\", args: [{args_str}] }}",
                 format_expression_ast(base)
             )
         }
@@ -676,22 +662,6 @@ pub fn format_expression(expr: &SqlExpression) -> String {
                 format!("{name}({args_str})")
             }
         }
-        SqlExpression::MethodCall {
-            object,
-            method,
-            args,
-        } => {
-            let args_str = args
-                .iter()
-                .map(format_expression)
-                .collect::<Vec<_>>()
-                .join(", ");
-            if args.is_empty() {
-                format!("{object}.{method}()")
-            } else {
-                format!("{object}.{method}({args_str})")
-            }
-        }
         SqlExpression::InList { expr, values } => {
             let values_str = values
                 .iter()
@@ -796,7 +766,7 @@ pub fn format_expression(expr: &SqlExpression) -> String {
             result.push(')');
             result
         }
-        SqlExpression::ChainedMethodCall { base, method, args } => {
+        SqlExpression::MethodCall { base, method, args } => {
             let base_str = format_expression(base);
             let args_str = args
                 .iter()
