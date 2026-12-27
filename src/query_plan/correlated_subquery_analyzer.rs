@@ -1,123 +1,97 @@
-//! Correlated Subquery Analysis
+//! Telling a correlated subquery from one that can run on its own.
 //!
-//! This module analyzes SELECT statements to detect and classify subqueries,
-//! particularly correlated subqueries that reference columns from outer queries.
-//!
-//! # Purpose
-//!
-//! Before we can transform correlated subqueries, we need to understand:
-//! - Where subqueries appear in the query
-//! - Which subqueries are correlated (reference outer query)
-//! - What type of correlation exists (scalar, EXISTS, IN, etc.)
-//! - Which columns are referenced from outer scope
-//!
-//! This analyzer provides visibility into these patterns, which will inform
-//! future transformation strategies.
+//! A correlated subquery uses a column of the query around it, so its answer
+//! changes from row to row. Told by table prefix: one that no FROM or JOIN of
+//! the subquery's own introduces.
 
 use crate::sql::parser::ast::{
-    CTEType, SelectItem, SelectStatement, SqlExpression, TableFunction, TableSource, WhereClause,
+    CTEType, SelectItem, SelectStatement, SqlExpression, TableFunction, TableSource,
 };
 use crate::sql::parser::walk::visit_children_crossing;
+use anyhow::{anyhow, Result};
 use std::collections::{BTreeSet, HashSet};
 
-/// Location where a subquery appears
-#[derive(Debug, Clone, PartialEq)]
-pub enum SubqueryLocation {
-    /// Subquery in FROM clause (derived table)
-    FromClause,
-    /// Subquery in WHERE clause
-    WhereClause,
-    /// Subquery in SELECT list (scalar subquery)
-    SelectList,
-    /// Subquery in HAVING clause
-    HavingClause,
-    /// Subquery in JOIN ON condition
-    JoinCondition,
-}
-
-/// Type of subquery based on its usage
-#[derive(Debug, Clone, PartialEq)]
-pub enum SubqueryType {
-    /// Scalar subquery that returns single value
-    Scalar,
-    /// IN/NOT IN subquery
-    InList { negated: bool },
-    /// EXISTS/NOT EXISTS (not yet parsed, but for future)
-    Exists { negated: bool },
-    /// Subquery in FROM clause
-    DerivedTable,
-}
-
-/// Information about a detected subquery
-#[derive(Debug, Clone)]
-pub struct SubqueryInfo {
-    /// Location where subquery appears
-    pub location: SubqueryLocation,
-    /// Type of subquery
-    pub subquery_type: SubqueryType,
-    /// Whether this subquery references outer query columns
-    pub is_correlated: bool,
-    /// Columns from outer query that are referenced
-    pub outer_references: Vec<String>,
-    /// The subquery statement itself
-    pub statement: SelectStatement,
-}
-
-/// Analysis results for a query
-#[derive(Debug, Default)]
-pub struct CorrelationAnalysis {
-    /// All subqueries found in the query
-    pub subqueries: Vec<SubqueryInfo>,
-    /// Total count of subqueries
-    pub total_count: usize,
-    /// Count of correlated subqueries
-    pub correlated_count: usize,
-    /// Count of non-correlated subqueries
-    pub non_correlated_count: usize,
-}
-
-impl CorrelationAnalysis {
-    /// Generate a human-readable report
-    pub fn report(&self) -> String {
-        let mut report = String::new();
-
-        report.push_str(&format!("=== Subquery Analysis ===\n"));
-        report.push_str(&format!("Total subqueries: {}\n", self.total_count));
-        report.push_str(&format!("  Correlated: {}\n", self.correlated_count));
-        report.push_str(&format!(
-            "  Non-correlated: {}\n",
-            self.non_correlated_count
-        ));
-        report.push_str("\n");
-
-        if self.subqueries.is_empty() {
-            report.push_str("No subqueries detected.\n");
-            return report;
-        }
-
-        for (idx, info) in self.subqueries.iter().enumerate() {
-            report.push_str(&format!("Subquery #{}: ", idx + 1));
-
-            // Location
-            report.push_str(&format!("{:?} - ", info.location));
-
-            // Type
-            report.push_str(&format!("{:?}", info.subquery_type));
-
-            // Correlation status
-            if info.is_correlated {
-                report.push_str(" [CORRELATED]\n");
-                report.push_str(&format!(
-                    "  Outer references: {:?}\n",
-                    info.outer_references
-                ));
-            } else {
-                report.push_str(" [NON-CORRELATED]\n");
-            }
-        }
-
-        report
+/// Refuse a statement with a correlated subquery. Subqueries run once, up front,
+/// so the outer reference would bind to the inner table's own column (P49) and
+/// every row would get the same answer.
+pub fn reject_correlated(statement: &SelectStatement) -> Result<()> {
+    match correlated_prefixes(statement).first() {
+        None => Ok(()),
+        Some(prefix) => Err(anyhow!(
+            "Correlated subqueries are not supported yet: a subquery refers to '{prefix}', \
+             which is not in its own FROM clause"
+        )),
     }
+}
+
+/// The outer names used by the subqueries of `statement`, sorted: in any clause,
+/// and inside its CTEs, derived tables and UNION arms. Empty when every subquery
+/// can run on its own.
+///
+/// A subquery within a subquery is left to the outer one's own run, unless it
+/// reaches past it.
+pub fn correlated_prefixes(statement: &SelectStatement) -> Vec<String> {
+    let mut used = BTreeSet::new();
+    for expr in expressions(statement) {
+        subquery_prefixes_in(expr, &mut used);
+    }
+    let sources = (statement.from_source.iter()).chain(statement.joins.iter().map(|j| &j.table));
+    for source in sources {
+        prefixes_of_source(source, &mut HashSet::new(), &mut used);
+        if let Some(query) = derived_query(source) {
+            used.extend(correlated_prefixes(query));
+        }
+    }
+    for cte in &statement.ctes {
+        if let CTEType::Standard(query) = &cte.cte_type {
+            used.extend(correlated_prefixes(query));
+        }
+    }
+    for (_, other) in &statement.set_operations {
+        used.extend(correlated_prefixes(other));
+    }
+    used.into_iter().collect()
+}
+
+fn derived_query(source: &TableSource) -> Option<&SelectStatement> {
+    match source {
+        TableSource::Table(_) => None,
+        TableSource::DerivedTable { query, .. } => Some(query),
+        TableSource::Pivot { source, .. } => derived_query(source),
+    }
+}
+
+fn subquery_prefixes_in(expr: &SqlExpression, used: &mut BTreeSet<String>) {
+    visit_children_crossing(
+        expr,
+        used,
+        |used, child| subquery_prefixes_in(child, used),
+        |used, nested| used.extend(outer_prefixes(nested)),
+    );
+}
+
+/// Every expression a query holds directly. Plain select columns are not
+/// expressions, and FROM sources are for the caller.
+fn expressions(query: &SelectStatement) -> Vec<&SqlExpression> {
+    let mut all = Vec::new();
+    #[allow(deprecated)]
+    if let Some(TableFunction::Generator { args, .. }) = &query.from_function {
+        all.extend(args);
+    }
+    for on in query.joins.iter().flat_map(|j| &j.condition.conditions) {
+        all.extend([&on.left_expr, &on.right_expr]);
+    }
+    for item in &query.select_items {
+        if let SelectItem::Expression { expr, .. } = item {
+            all.push(expr);
+        }
+    }
+    all.extend(query.where_clause.iter().map(|w| &w.expr));
+    all.extend(query.group_by.iter().flatten());
+    all.extend(&query.having);
+    all.extend(&query.qualify);
+    all.extend(query.order_by.iter().flatten().map(|o| &o.expr));
+    all
 }
 
 /// The table prefixes a query uses but does not introduce, sorted: those of an
@@ -134,41 +108,37 @@ pub fn outer_prefixes(query: &SelectStatement) -> Vec<String> {
 
     #[allow(deprecated)]
     {
-        own.extend(query.from_table.iter().map(|t| t.to_lowercase()));
-        own.extend(query.from_alias.iter().map(|a| a.to_lowercase()));
-        if let Some(TableFunction::Generator { name, args }) = &query.from_function {
-            own.insert(name.to_lowercase());
-            args.iter().for_each(|e| prefixes_in(e, &mut used));
+        // An alias hides the table's own name: in `FROM emp e`, `emp.dept` is
+        // the `emp` of an enclosing query.
+        let mut from = HashSet::new();
+        from.extend(query.from_table.iter().map(|t| t.to_lowercase()));
+        if let Some(TableFunction::Generator { name, .. }) = &query.from_function {
+            from.insert(name.to_lowercase());
         }
-    }
-    if let Some(source) = &query.from_source {
-        prefixes_of_source(source, &mut own, &mut used);
+        if let Some(source) = &query.from_source {
+            prefixes_of_source(source, &mut from, &mut used);
+        }
+        own.extend(named(from, &query.from_alias));
     }
     for join in &query.joins {
-        prefixes_of_source(&join.table, &mut own, &mut used);
-        own.extend(join.alias.iter().map(|a| a.to_lowercase()));
-        for on in &join.condition.conditions {
-            prefixes_in(&on.left_expr, &mut used);
-            prefixes_in(&on.right_expr, &mut used);
-        }
+        let mut joined = HashSet::new();
+        prefixes_of_source(&join.table, &mut joined, &mut used);
+        own.extend(named(joined, &join.alias));
     }
 
     for item in &query.select_items {
         match item {
             SelectItem::Column { column, .. } => used.extend(column.table_prefix.clone()),
-            SelectItem::Expression { expr, .. } => prefixes_in(expr, &mut used),
+            SelectItem::Expression { .. } => {}
             SelectItem::Star { table_prefix, .. }
             | SelectItem::StarExclude { table_prefix, .. } => {
                 used.extend(table_prefix.clone());
             }
         }
     }
-    let clauses = (query.where_clause.iter().map(|w| &w.expr))
-        .chain(query.group_by.iter().flatten())
-        .chain(&query.having)
-        .chain(&query.qualify)
-        .chain(query.order_by.iter().flatten().map(|o| &o.expr));
-    clauses.for_each(|e| prefixes_in(e, &mut used));
+    for expr in expressions(query) {
+        prefixes_in(expr, &mut used);
+    }
 
     used.retain(|prefix| !own.contains(&prefix.to_lowercase()));
 
@@ -182,6 +152,14 @@ pub fn outer_prefixes(query: &SelectStatement) -> Vec<String> {
         used.extend(outer_prefixes(other));
     }
     used.into_iter().collect()
+}
+
+/// What a source is called: its alias if it has one, else its own `names`.
+fn named(names: HashSet<String>, alias: &Option<String>) -> HashSet<String> {
+    match alias {
+        Some(alias) => HashSet::from([alias.to_lowercase()]),
+        None => names,
+    }
 }
 
 /// Prefixes used anywhere in `expr`, including by queries nested in it.
@@ -218,281 +196,6 @@ fn prefixes_of_source(
     }
 }
 
-/// Analyzer for detecting and classifying correlated subqueries
-pub struct CorrelatedSubqueryAnalyzer {
-    /// Stack of table/alias names available at each nesting level
-    /// Used to determine if a column reference is to an outer query
-    scope_stack: Vec<HashSet<String>>,
-}
-
-impl CorrelatedSubqueryAnalyzer {
-    pub fn new() -> Self {
-        Self {
-            scope_stack: vec![HashSet::new()],
-        }
-    }
-
-    /// Analyze a SELECT statement for subqueries
-    pub fn analyze(&mut self, stmt: &SelectStatement) -> CorrelationAnalysis {
-        let mut analysis = CorrelationAnalysis::default();
-
-        // Collect table/alias names in current scope
-        let mut current_scope = HashSet::new();
-        if let Some(ref table) = stmt.from_table {
-            current_scope.insert(table.clone());
-        }
-        if let Some(ref alias) = stmt.from_alias {
-            current_scope.insert(alias.clone());
-        }
-
-        // Push current scope onto stack
-        self.scope_stack.push(current_scope);
-
-        // Analyze different parts of the query
-        self.analyze_from_clause(stmt, &mut analysis);
-        self.analyze_select_list(stmt, &mut analysis);
-        self.analyze_where_clause(stmt, &mut analysis);
-        self.analyze_having_clause(stmt, &mut analysis);
-
-        // Pop scope
-        self.scope_stack.pop();
-
-        // Update counts
-        analysis.total_count = analysis.subqueries.len();
-        analysis.correlated_count = analysis
-            .subqueries
-            .iter()
-            .filter(|s| s.is_correlated)
-            .count();
-        analysis.non_correlated_count = analysis.total_count - analysis.correlated_count;
-
-        analysis
-    }
-
-    /// Analyze FROM clause for subqueries
-    fn analyze_from_clause(&mut self, stmt: &SelectStatement, analysis: &mut CorrelationAnalysis) {
-        if let Some(ref subquery) = stmt.from_subquery {
-            let outer_refs = self.find_outer_references(subquery);
-
-            analysis.subqueries.push(SubqueryInfo {
-                location: SubqueryLocation::FromClause,
-                subquery_type: SubqueryType::DerivedTable,
-                is_correlated: !outer_refs.is_empty(),
-                outer_references: outer_refs,
-                statement: (**subquery).clone(),
-            });
-        }
-    }
-
-    /// Analyze SELECT list for scalar subqueries
-    fn analyze_select_list(&mut self, stmt: &SelectStatement, analysis: &mut CorrelationAnalysis) {
-        for item in &stmt.select_items {
-            if let crate::sql::parser::ast::SelectItem::Expression { expr, .. } = item {
-                self.analyze_expression_for_subqueries(
-                    expr,
-                    SubqueryLocation::SelectList,
-                    analysis,
-                );
-            }
-        }
-    }
-
-    /// Analyze WHERE clause for subqueries
-    fn analyze_where_clause(&mut self, stmt: &SelectStatement, analysis: &mut CorrelationAnalysis) {
-        if let Some(ref where_clause) = stmt.where_clause {
-            self.analyze_expression_for_subqueries(
-                &where_clause.expr,
-                SubqueryLocation::WhereClause,
-                analysis,
-            );
-        }
-    }
-
-    /// Analyze HAVING clause for subqueries
-    fn analyze_having_clause(
-        &mut self,
-        stmt: &SelectStatement,
-        analysis: &mut CorrelationAnalysis,
-    ) {
-        if let Some(ref having_expr) = stmt.having {
-            self.analyze_expression_for_subqueries(
-                having_expr,
-                SubqueryLocation::HavingClause,
-                analysis,
-            );
-        }
-    }
-
-    /// Recursively analyze an expression for subqueries
-    fn analyze_expression_for_subqueries(
-        &mut self,
-        expr: &SqlExpression,
-        location: SubqueryLocation,
-        analysis: &mut CorrelationAnalysis,
-    ) {
-        match expr {
-            SqlExpression::ScalarSubquery { query } => {
-                let outer_refs = self.find_outer_references(query);
-
-                analysis.subqueries.push(SubqueryInfo {
-                    location: location.clone(),
-                    subquery_type: SubqueryType::Scalar,
-                    is_correlated: !outer_refs.is_empty(),
-                    outer_references: outer_refs,
-                    statement: (**query).clone(),
-                });
-            }
-
-            SqlExpression::InSubquery { expr: _, subquery } => {
-                let outer_refs = self.find_outer_references(subquery);
-
-                analysis.subqueries.push(SubqueryInfo {
-                    location: location.clone(),
-                    subquery_type: SubqueryType::InList { negated: false },
-                    is_correlated: !outer_refs.is_empty(),
-                    outer_references: outer_refs,
-                    statement: (**subquery).clone(),
-                });
-            }
-
-            SqlExpression::NotInSubquery { expr: _, subquery } => {
-                let outer_refs = self.find_outer_references(subquery);
-
-                analysis.subqueries.push(SubqueryInfo {
-                    location: location.clone(),
-                    subquery_type: SubqueryType::InList { negated: true },
-                    is_correlated: !outer_refs.is_empty(),
-                    outer_references: outer_refs,
-                    statement: (**subquery).clone(),
-                });
-            }
-
-            // Recursively check nested expressions
-            SqlExpression::BinaryOp { left, right, .. } => {
-                self.analyze_expression_for_subqueries(left, location.clone(), analysis);
-                self.analyze_expression_for_subqueries(right, location, analysis);
-            }
-
-            SqlExpression::Not { expr } => {
-                self.analyze_expression_for_subqueries(expr, location, analysis);
-            }
-
-            SqlExpression::FunctionCall { args, .. } => {
-                for arg in args {
-                    self.analyze_expression_for_subqueries(arg, location.clone(), analysis);
-                }
-            }
-
-            _ => {
-                // Other expression types don't contain subqueries
-            }
-        }
-    }
-
-    /// Find column references to outer query (correlation)
-    fn find_outer_references(&self, subquery: &SelectStatement) -> Vec<String> {
-        let mut outer_refs = Vec::new();
-        let mut referenced_tables = HashSet::new();
-
-        // Collect all table references in the subquery
-        self.collect_table_references(subquery, &mut referenced_tables);
-
-        // Check if any referenced tables are from outer scopes
-        for table in &referenced_tables {
-            // Check all outer scopes (everything except current/innermost scope)
-            for scope in self.scope_stack.iter().rev().skip(1) {
-                if scope.contains(table) {
-                    outer_refs.push(table.clone());
-                    break;
-                }
-            }
-        }
-
-        outer_refs.sort();
-        outer_refs.dedup();
-        outer_refs
-    }
-
-    /// Collect all table/alias references in a statement
-    fn collect_table_references(&self, stmt: &SelectStatement, refs: &mut HashSet<String>) {
-        // Check WHERE clause for table-qualified columns
-        if let Some(ref where_clause) = stmt.where_clause {
-            self.collect_references_from_where(where_clause, refs);
-        }
-
-        // Check SELECT list
-        for item in &stmt.select_items {
-            if let crate::sql::parser::ast::SelectItem::Expression { expr, .. } = item {
-                self.collect_references_from_expr(expr, refs);
-            }
-        }
-
-        // Check HAVING
-        if let Some(ref having) = stmt.having {
-            self.collect_references_from_expr(having, refs);
-        }
-    }
-
-    /// Collect table references from WHERE clause
-    fn collect_references_from_where(
-        &self,
-        where_clause: &WhereClause,
-        refs: &mut HashSet<String>,
-    ) {
-        self.collect_references_from_expr(&where_clause.expr, refs);
-    }
-
-    /// Collect table references from expression
-    fn collect_references_from_expr(&self, expr: &SqlExpression, refs: &mut HashSet<String>) {
-        match expr {
-            SqlExpression::Column(col_ref) => {
-                if let Some(ref table) = col_ref.table_prefix {
-                    refs.insert(table.clone());
-                }
-            }
-
-            SqlExpression::BinaryOp { left, right, .. } => {
-                self.collect_references_from_expr(left, refs);
-                self.collect_references_from_expr(right, refs);
-            }
-
-            SqlExpression::Not { expr } => {
-                self.collect_references_from_expr(expr, refs);
-            }
-
-            SqlExpression::FunctionCall { args, .. } => {
-                for arg in args {
-                    self.collect_references_from_expr(arg, refs);
-                }
-            }
-
-            SqlExpression::InList { expr, values } => {
-                self.collect_references_from_expr(expr, refs);
-                for val in values {
-                    self.collect_references_from_expr(val, refs);
-                }
-            }
-
-            SqlExpression::NotInList { expr, values } => {
-                self.collect_references_from_expr(expr, refs);
-                for val in values {
-                    self.collect_references_from_expr(val, refs);
-                }
-            }
-
-            _ => {
-                // Other expression types
-            }
-        }
-    }
-}
-
-impl Default for CorrelatedSubqueryAnalyzer {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -509,6 +212,11 @@ mod tests {
                 vec!["t"],
             ),
             ("SELECT t.symbol FROM trades x", vec!["t"]),
+            (
+                "SELECT 1 FROM trades x WHERE x.price > trades.price",
+                vec!["trades"],
+            ),
+            ("SELECT 1 FROM a JOIN b y ON a.id = b.id", vec!["b"]),
             ("SELECT t.* FROM trades x", vec!["t"]),
             (
                 "SELECT 1 FROM a JOIN b y ON a.id = y.id WHERE y.n = 1",
@@ -548,65 +256,43 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_correlated_subquery_is_seen_in_every_clause() {
+        let sub = "(SELECT MAX(b.n) FROM t b WHERE b.id = a.id)";
+        for sql in [
+            format!("SELECT {sub} AS m FROM t a"),
+            format!("SELECT CASE WHEN a.n = 1 THEN COALESCE({sub}, 0) END AS m FROM t a"),
+            format!("SELECT 1 FROM t a WHERE a.n = {sub}"),
+            format!("SELECT 1 FROM t a WHERE a.n IN {sub}"),
+            format!("SELECT 1 FROM t a WHERE a.n NOT IN {sub}"),
+            format!("SELECT 1 FROM t a WHERE (a.n, 1) IN {sub}"),
+            format!("SELECT 1 FROM t a WHERE NOT EXISTS {sub}"),
+            format!("SELECT 1 FROM t a WHERE {sub}.Contains('x')"),
+            format!("SELECT 1 FROM t a GROUP BY {sub}"),
+            format!("SELECT 1 FROM t a GROUP BY a.id HAVING COUNT(*) > {sub}"),
+            format!("SELECT 1 FROM t a ORDER BY {sub}"),
+            format!("SELECT 1 FROM t a JOIN t c ON c.n = {sub}"),
+            format!("SELECT 1 FROM t a JOIN {sub} d ON d.id = a.id"),
+            format!("WITH c AS (SELECT 1 AS k FROM t a WHERE a.n = {sub}) SELECT k FROM c"),
+            format!("SELECT k FROM (SELECT 1 AS k FROM t a WHERE a.n = {sub}) d"),
+            format!("SELECT 1 FROM t JOIN (SELECT id FROM t a WHERE a.n = {sub}) d ON d.id = t.id"),
+            format!("SELECT 1 FROM t UNION ALL SELECT 1 FROM t a WHERE a.n = {sub}"),
+        ] {
+            assert_eq!(correlated_prefixes(&parse(&sql)), ["a"], "{sql}");
+        }
+    }
+
+    #[test]
+    fn a_subquery_correlated_only_with_another_subquery_is_not_ours() {
+        let sql = "SELECT 1 FROM t a WHERE a.id IN (SELECT b.id FROM t b WHERE b.n = \
+                   (SELECT MAX(c.n) FROM t c WHERE c.id = b.id))";
+        assert!(correlated_prefixes(&parse(sql)).is_empty());
+        assert!(correlated_prefixes(&parse("SELECT a.n FROM t a WHERE zz.n = 1")).is_empty());
+    }
+
     fn parse(sql: &str) -> SelectStatement {
         Parser::new(sql)
             .parse()
             .unwrap_or_else(|e| panic!("parse failed for {sql}: {e}"))
-    }
-
-    #[test]
-    fn test_non_correlated_scalar_subquery() {
-        let mut analyzer = CorrelatedSubqueryAnalyzer::new();
-
-        // Main query with non-correlated subquery
-        let main_stmt = SelectStatement {
-            from_table: Some("trades".to_string()),
-            ..Default::default()
-        };
-
-        let analysis = analyzer.analyze(&main_stmt);
-        assert_eq!(analysis.total_count, 0);
-    }
-
-    #[test]
-    fn test_from_clause_subquery() {
-        let mut analyzer = CorrelatedSubqueryAnalyzer::new();
-
-        let subquery = SelectStatement {
-            from_table: Some("inner_table".to_string()),
-            ..Default::default()
-        };
-
-        let main_stmt = SelectStatement {
-            from_subquery: Some(Box::new(subquery)),
-            from_alias: Some("sub".to_string()),
-            ..Default::default()
-        };
-
-        let analysis = analyzer.analyze(&main_stmt);
-        assert_eq!(analysis.total_count, 1);
-        assert_eq!(
-            analysis.subqueries[0].location,
-            SubqueryLocation::FromClause
-        );
-        assert_eq!(
-            analysis.subqueries[0].subquery_type,
-            SubqueryType::DerivedTable
-        );
-        assert!(!analysis.subqueries[0].is_correlated);
-    }
-
-    #[test]
-    fn test_analysis_report_format() {
-        let analysis = CorrelationAnalysis {
-            subqueries: vec![],
-            total_count: 0,
-            correlated_count: 0,
-            non_correlated_count: 0,
-        };
-
-        let report = analysis.report();
-        assert!(report.contains("Subquery Analysis"));
-        assert!(report.contains("No subqueries detected"));
     }
 }

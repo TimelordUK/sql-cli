@@ -18,6 +18,7 @@ use crate::data::subquery_executor::SubqueryExecutor;
 use crate::data::temp_table_registry::TempTableRegistry;
 use crate::data::where_predicate::reject_unlifted_windows;
 use crate::execution_plan::{ExecutionPlan, ExecutionPlanBuilder, StepType};
+use crate::query_plan::correlated_subquery_analyzer::reject_correlated;
 use crate::sql::aggregates::{contains_aggregate, is_aggregate_compatible};
 use crate::sql::parser::ast::ColumnRef;
 use crate::sql::parser::ast::QuoteStyle;
@@ -685,6 +686,8 @@ impl QueryEngine {
         statement: SelectStatement,
         temp_tables: Option<&TempTableRegistry>,
     ) -> Result<DataView> {
+        reject_correlated(&statement)?;
+
         // First process CTEs to build context
         let mut cte_context = HashMap::new();
 
@@ -775,6 +778,8 @@ impl QueryEngine {
         statement: SelectStatement,
         cte_context: &HashMap<String, Arc<DataView>>,
     ) -> Result<DataView> {
+        reject_correlated(&statement)?;
+
         // Clone the context so we can add any CTEs from this statement
         let mut local_context = cte_context.clone();
 
@@ -867,6 +872,7 @@ impl QueryEngine {
         let statement = parser
             .parse()
             .map_err(|e| anyhow::anyhow!("Parse error: {}", e))?;
+        reject_correlated(&statement)?;
         plan_builder.add_detail(format!("Parsed successfully"));
         if let Some(ref from_source) = statement.from_source {
             match from_source {

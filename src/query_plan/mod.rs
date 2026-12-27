@@ -23,9 +23,6 @@ pub use query_plan::{
 };
 
 // Re-export commonly used items
-pub use correlated_subquery_analyzer::{
-    CorrelatedSubqueryAnalyzer, CorrelationAnalysis, SubqueryInfo, SubqueryLocation, SubqueryType,
-};
 pub use cte_hoister::CTEHoister;
 pub use dependency_analyzer::{ScriptDependencyGraph, StatementNode};
 pub use expression_lifter::{ExpressionLifter, LiftableExpression};

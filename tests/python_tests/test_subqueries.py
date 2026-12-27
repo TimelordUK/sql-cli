@@ -178,7 +178,7 @@ class TestComplexSubqueries:
     """Test complex subquery patterns."""
     
     def test_correlated_subquery(self):
-        """Test correlated subquery (references outer query)."""
+        """A correlated subquery is refused, not answered wrongly (P3 step 3)."""
         query = """
         SELECT p1.Period, p1.Element, p1.AtomicMass
         FROM periodic_table p1
@@ -192,17 +192,8 @@ class TestComplexSubqueries:
         """
         stdout, stderr, code = run_query(query)
         
-        # Note: Correlated subqueries might not be fully supported yet
-        # For now, just test that the query doesn't crash
-        if code != 0:
-            print(f"Note: Correlated subqueries not yet supported: {stderr}")
-            return
-        
-        results = parse_csv_output(stdout)
-        if results:
-            # Each period should appear only once (heaviest element per period)
-            periods = [r['Period'] for r in results]
-            assert len(periods) == len(set(periods)), "Each period should appear once"
+        assert code != 0
+        assert "Correlated subqueries are not supported yet" in stdout + stderr
     
     def test_nested_in_conditions(self):
         """Test multiple IN/NOT IN conditions.

@@ -261,7 +261,9 @@ feature work**, and so we can tell the difference between "this is awkward" and
   anyone fixes a finding in a file it touches.
 
 ### R6 — `CorrelatedSubqueryAnalyzer` is unwired and untested
-- **Status:** 🔴 OPEN
+- **Status:** 🟢 DONE 2026-12-27 (P3 step 3) — replaced by `outer_prefixes` and
+  `correlated_prefixes`, tested and wired into the engine; the class, its
+  collectors and its scope stack are deleted
 - **Where:** `src/query_plan/correlated_subquery_analyzer.rs`
 - **Observed:** It already has the scope stack that P3 needs (`scope_stack:
   Vec<HashSet<String>>`, push/pop, outer-frame lookup) and a stubbed
