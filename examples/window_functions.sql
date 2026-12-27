@@ -14,7 +14,7 @@ SELECT
     sales_amount,
     LAG(sales_amount, 1) OVER (ORDER BY salesperson, month) as prev_sales,
     sales_amount - LAG(sales_amount, 1) OVER (ORDER BY salesperson, month) as change
-FROM test
+FROM sales_data
 LIMIT 10;
 GO
 
@@ -24,7 +24,7 @@ SELECT
     month,
     sales_amount,
     LEAD(sales_amount, 1) OVER (ORDER BY salesperson, month) as next_sales
-FROM test
+FROM sales_data
 WHERE salesperson = 'Alice';
 GO
 
@@ -33,7 +33,7 @@ SELECT
     salesperson,
     sales_amount,
     ROW_NUMBER() OVER (ORDER BY sales_amount DESC) as overall_rank
-FROM test;
+FROM sales_data;
 GO
 
 -- 4. ROW_NUMBER with PARTITION BY - Rank within each region
@@ -43,7 +43,7 @@ SELECT
     month,
     sales_amount,
     ROW_NUMBER() OVER (PARTITION BY region ORDER BY sales_amount DESC) as region_rank
-FROM test;
+FROM sales_data;
 GO
 
 -- 5. Get top performer from each region (rank = 1)
@@ -54,7 +54,7 @@ SELECT
     salesperson,
     sales_amount,
     ROW_NUMBER() OVER (PARTITION BY region ORDER BY sales_amount DESC) as rank
-FROM test
+FROM sales_data
 WHERE month = '2024-03';  -- Latest month only
 GO
 
@@ -72,7 +72,7 @@ SELECT
         THEN 'UP'
         ELSE 'DOWN'
     END as trend
-FROM test;
+FROM sales_data;
 GO
 
 -- 7. Running difference using LAG
@@ -81,7 +81,7 @@ SELECT
     month,
     sales_amount,
     sales_amount - LAG(sales_amount, 1) OVER (PARTITION BY salesperson ORDER BY month) as month_over_month_change
-FROM test
+FROM sales_data
 WHERE region = 'North';
 GO
 
@@ -92,7 +92,7 @@ SELECT
     month,
     sales_amount,
     FIRST_VALUE(sales_amount) OVER (PARTITION BY region ORDER BY month) as first_month_sales
-FROM test;
+FROM sales_data;
 GO
 
 -- 9. LAST_VALUE - Show last sale in each region
@@ -107,7 +107,7 @@ SELECT
     month,
     sales_amount,
     LAST_VALUE(sales_amount) OVER (PARTITION BY region ORDER BY month) as last_sale_in_frame
-FROM test;
+FROM sales_data;
 GO
 
 -- 10. Multiple window functions in one query
@@ -120,7 +120,7 @@ SELECT
     LAG(sales_amount, 1) OVER (PARTITION BY salesperson ORDER BY month) as prev_month_sales,
     LEAD(sales_amount, 1) OVER (PARTITION BY salesperson ORDER BY month) as next_month_sales,
     FIRST_VALUE(sales_amount) OVER (PARTITION BY region ORDER BY sales_amount DESC) as region_max
-FROM test
+FROM sales_data
 LIMIT 20;
 GO
 
@@ -131,7 +131,7 @@ SELECT
     sales_amount,
     product,
     ROW_NUMBER() OVER (PARTITION BY region ORDER BY sales_amount DESC) as rank
-FROM test
+FROM sales_data
 WHERE month = '2024-03';  -- Latest month
 GO
 
@@ -145,7 +145,7 @@ SELECT
     ROW_NUMBER() OVER (PARTITION BY region ORDER BY sales_amount DESC) as rank_in_region,
     FIRST_VALUE(sales_amount) OVER (PARTITION BY region ORDER BY sales_amount DESC) as region_highest,
     sales_amount * 100.0 / FIRST_VALUE(sales_amount) OVER (PARTITION BY region ORDER BY sales_amount DESC) as pct_of_highest
-FROM test;
+FROM sales_data;
 GO
 
 -- 13. Detect sales trends using LAG
@@ -165,7 +165,7 @@ GO
 --         THEN 'FALLING'
 --         ELSE 'MIXED'
 --     END as trend
--- FROM test;
+-- FROM sales_data;
 -- GO
 
 -- 14. Gap analysis - find gaps in sequences
@@ -175,7 +175,7 @@ SELECT
     sales_amount,
     LAG(month, 1) OVER (PARTITION BY salesperson ORDER BY month) as prev_month,
     LEAD(month, 1) OVER (PARTITION BY salesperson ORDER BY month) as next_month
-FROM test
+FROM sales_data
 WHERE region = 'North';
 GO
 
@@ -186,6 +186,6 @@ SELECT
     sales_amount,
     ROW_NUMBER() OVER (ORDER BY sales_amount DESC) as global_rank,
     ROW_NUMBER() OVER (PARTITION BY region ORDER BY sales_amount DESC) as regional_rank
-FROM test
+FROM sales_data
 WHERE month = '2024-03';
 GO

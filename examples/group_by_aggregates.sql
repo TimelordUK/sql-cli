@@ -14,7 +14,7 @@ SELECT
     MAX(amount) as max_amount,
     STDDEV(amount) as standard_deviation,
     VARIANCE(amount) as variance
-FROM test;
+FROM sales_sample;
 GO
 
 -- Simple GROUP BY with new STDDEV/VARIANCE
@@ -25,7 +25,7 @@ SELECT
     AVG(amount) as average,
     STDDEV(amount) as std_deviation,
     VARIANCE(amount) as variance
-FROM test
+FROM sales_sample
 GROUP BY category
 ORDER BY total DESC;
 GO
@@ -36,7 +36,7 @@ SELECT
     COUNT(*) as count,
     SUM(amount) as total,
     AVG(amount) as average
-FROM test
+FROM sales_sample
 GROUP BY category
 HAVING count > 3 AND average > 500
 ORDER BY average DESC;
@@ -50,7 +50,7 @@ SELECT
     AVG(amount) as avg_transaction,
     MAX(amount) - MIN(amount) as price_range,
     STDDEV(amount) as volatility
-FROM test
+FROM sales_sample
 GROUP BY status
 HAVING total_revenue > 1000
 ORDER BY total_revenue DESC;
@@ -65,7 +65,7 @@ SELECT
     VARIANCE(amount) as sales_variance,
     MIN(amount) as min_sale,
     MAX(amount) as max_sale
-FROM test
+FROM sales_sample
 WHERE status = 'completed'
 GROUP BY region
 ORDER BY total_sales DESC;
@@ -79,7 +79,7 @@ SELECT
     AVG(amount) as avg_sale,
     STDDEV(amount) as sale_volatility,
     SUM(amount - discount) as net_revenue
-FROM test
+FROM sales_sample
 WHERE status = 'completed'
 GROUP BY category
 HAVING sales >= 3

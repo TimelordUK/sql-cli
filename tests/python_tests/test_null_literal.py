@@ -146,7 +146,7 @@ def test_coalesce_with_null_literal():
         assert results[0]['result'] == ''  # All NULL returns NULL
         
         # Test COALESCE with column and NULL
-        query = "SELECT value, COALESCE(value, 999) as filled FROM test"
+        query = "SELECT value, COALESCE(value, 999) as filled FROM data"
         results = run_query(temp_file, query)
         
         assert len(results) == 3, f"Expected 3 rows, got {len(results)}"
@@ -171,7 +171,7 @@ def test_null_in_expressions():
         SELECT 
             x, y,
             COALESCE(x, 0) + COALESCE(y, 0) as safe_sum
-        FROM test
+        FROM data
         """
         results = run_query(temp_file, query)
         
@@ -245,7 +245,7 @@ def test_case_when_with_null():
                 WHEN value = 0 THEN 'zero_value'
                 ELSE 'has_value'
             END as status
-        FROM test
+        FROM data
         """
         results = run_query(temp_file, query)
         
@@ -263,7 +263,7 @@ def test_case_when_with_null():
                 WHEN id = 2 THEN NULL
                 ELSE value
             END as modified_value
-        FROM test
+        FROM data
         """
         results = run_query(temp_file, query)
         
@@ -289,14 +289,14 @@ def test_null_in_where_clause():
     
     try:
         # Test WHERE IS NULL
-        query = "SELECT id, name FROM test WHERE score IS NULL"
+        query = "SELECT id, name FROM data WHERE score IS NULL"
         results = run_query(temp_file, query)
         assert len(results) == 2
         assert results[0]['id'] == '2'
         assert results[1]['id'] == '5'
         
         # Test WHERE IS NOT NULL
-        query = "SELECT id, name FROM test WHERE score IS NOT NULL"
+        query = "SELECT id, name FROM data WHERE score IS NOT NULL"
         results = run_query(temp_file, query)
         assert len(results) == 3
         assert results[0]['id'] == '1'
@@ -304,7 +304,7 @@ def test_null_in_where_clause():
         assert results[2]['id'] == '4'
         
         # Test multiple NULL conditions
-        query = "SELECT id FROM test WHERE name IS NOT NULL AND score IS NOT NULL"
+        query = "SELECT id FROM data WHERE name IS NOT NULL AND score IS NOT NULL"
         results = run_query(temp_file, query)
         assert len(results) == 2
         assert results[0]['id'] == '1'
@@ -325,7 +325,7 @@ def test_null_arithmetic():
     
     try:
         # Test NULL in arithmetic (should propagate NULL)
-        query = "SELECT a, b, a + b as sum FROM test"
+        query = "SELECT a, b, a + b as sum FROM data"
         results = run_query(temp_file, query)
         
         assert results[0]['sum'] == '15'  # 10 + 5
@@ -333,7 +333,7 @@ def test_null_arithmetic():
         assert results[2]['sum'] == ''    # 7 + NULL = NULL
         
         # Test COALESCE to handle NULL in arithmetic
-        query = "SELECT COALESCE(a, 0) + COALESCE(b, 0) as safe_sum FROM test"
+        query = "SELECT COALESCE(a, 0) + COALESCE(b, 0) as safe_sum FROM data"
         results = run_query(temp_file, query)
         
         assert results[0]['safe_sum'] == '15'  # 10 + 5

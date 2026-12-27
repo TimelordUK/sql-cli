@@ -8,7 +8,7 @@ SELECT
     region,
     sales_amount,
     ROW_NUMBER() OVER (PARTITION BY region ORDER BY sales_amount DESC) AS rn
-FROM sales
+FROM sales_data
 QUALIFY rn <= 3;
 GO
 
@@ -17,7 +17,7 @@ SELECT
     region,
     sales_amount,
     ROW_NUMBER() OVER (PARTITION BY region ORDER BY sales_amount ASC) AS rn
-FROM sales
+FROM sales_data
 QUALIFY rn <= 2;
 GO
 
@@ -26,7 +26,7 @@ SELECT
     region,
     sales_amount,
     ROW_NUMBER() OVER (PARTITION BY region ORDER BY sales_amount DESC) AS rn
-FROM sales
+FROM sales_data
 QUALIFY rn <= 3 AND sales_amount > 15000;
 GO
 
@@ -35,6 +35,6 @@ SELECT
     region,
     sales_amount,
     ROW_NUMBER() OVER (PARTITION BY region ORDER BY sales_amount DESC) AS rn
-FROM sales
+FROM sales_data
 QUALIFY rn = 1;
 GO

@@ -11,7 +11,7 @@ SELECT
     ROUND(MASS_SOLAR_BODY(name) / 1e24, 3) AS mass_10e24_kg,
     ROUND(RADIUS_SOLAR_BODY(name) / 1e6, 3) AS radius_million_m,
     ROUND(GRAVITY_SOLAR_BODY(name), 2) AS surface_gravity_ms2
-FROM test
+FROM solar_system
 WHERE name != 'Moon'
 ORDER BY position;
 GO
@@ -22,7 +22,7 @@ SELECT
     type,
     ROUND(GRAVITY_SOLAR_BODY(name), 2) AS gravity_ms2,
     ROUND(GRAVITY_SOLAR_BODY(name) / 9.807, 3) AS earth_g
-FROM test
+FROM solar_system
 WHERE type IN ('Terrestrial', 'Dwarf Planet')
 ORDER BY gravity_ms2 DESC;
 GO
@@ -32,7 +32,7 @@ SELECT
     name,
     type,
     ROUND(ESCAPE_VELOCITY_SOLAR_BODY(name) / 1000, 2) AS escape_velocity_kms
-FROM test
+FROM solar_system
 WHERE name != 'Moon'
 ORDER BY escape_velocity_kms DESC;
 GO
@@ -44,7 +44,7 @@ SELECT
     position,
     ROUND(ORBITAL_PERIOD_SOLAR_BODY(name), 1) AS orbital_period_days,
     ROUND(ORBITAL_PERIOD_SOLAR_BODY(name) / 365.256, 2) AS orbital_period_years
-FROM test
+FROM solar_system
 WHERE type != 'Star' AND name != 'Moon'
 ORDER BY position;
 GO
@@ -55,7 +55,7 @@ SELECT
     type,
     ROUND(DENSITY_SOLAR_BODY(name), 0) AS density_kgm3,
     ROUND(DENSITY_SOLAR_BODY(name) / 1000, 2) AS density_gcm3
-FROM test
+FROM solar_system
 WHERE name != 'Moon'
 ORDER BY density_kgm3 DESC;
 GO
@@ -65,7 +65,7 @@ SELECT
     name,
     type,
     MOONS_SOLAR_BODY(name) AS num_moons
-FROM test
+FROM solar_system
 WHERE type IN ('Terrestrial', 'Gas Giant', 'Ice Giant', 'Dwarf Planet')
 ORDER BY num_moons DESC;
 GO
@@ -76,7 +76,7 @@ SELECT
     type,
     ROUND(ROTATION_PERIOD_SOLAR_BODY(name), 2) AS rotation_hours,
     ROUND(ROTATION_PERIOD_SOLAR_BODY(name) / 24, 2) AS rotation_days
-FROM test
+FROM solar_system
 WHERE type != 'Star' AND name != 'Moon'
 ORDER BY rotation_hours;
 GO
@@ -87,7 +87,7 @@ SELECT
     position,
     ROUND(DISTANCE_SOLAR_BODY(name) / AU(), 2) AS distance_au,
     ROUND(DISTANCE_SOLAR_BODY(name) / 1e9, 1) AS distance_million_km
-FROM test
+FROM solar_system
 WHERE type != 'Star' AND name != 'Moon'
 ORDER BY position;
 GO
@@ -98,7 +98,7 @@ SELECT
     position,
     LAG(name, 1) OVER (ORDER BY position) AS previous_body,
     ROUND(DISTANCE_SOLAR_BODY(name) / AU(), 2) AS distance_au
-FROM test
+FROM solar_system
 WHERE type IN ('Terrestrial', 'Gas Giant', 'Ice Giant')
 ORDER BY position;
 GO
@@ -110,7 +110,7 @@ SELECT
     ROUND(GRAVITY_SOLAR_BODY(name), 2) AS gravity_ms2,
     ROUND(100 * GRAVITY_SOLAR_BODY(name), 0) AS weight_100kg_newtons,
     ROUND(100 * GRAVITY_SOLAR_BODY(name) / 9.807, 1) AS apparent_weight_kg
-FROM test
+FROM solar_system
 WHERE type IN ('Terrestrial', 'Dwarf Planet', 'Moon')
 ORDER BY weight_100kg_newtons DESC;
 GO
@@ -122,7 +122,7 @@ SELECT
     ROUND(4.0/3.0 * PI() * POW(RADIUS_SOLAR_BODY(name), 3) / 1e18, 2) AS volume_billion_km3,
     ROUND(MASS_SOLAR_BODY(name) / (4.0/3.0 * PI() * POW(RADIUS_SOLAR_BODY(name), 3)), 0) AS calc_density_kgm3,
     ROUND(DENSITY_SOLAR_BODY(name), 0) AS stored_density_kgm3
-FROM test
+FROM solar_system
 WHERE name IN ('Earth', 'Mars', 'Jupiter', 'Saturn', 'Pluto')
 ORDER BY volume_billion_km3 DESC;
 GO
@@ -134,7 +134,7 @@ SELECT
     ROUND(MASS_SOLAR_BODY(name) / MASS_SOLAR_BODY('Earth'), 3) AS mass_earth_ratio,
     ROUND(RADIUS_SOLAR_BODY(name) / RADIUS_SOLAR_BODY('Earth'), 3) AS radius_earth_ratio,
     ROUND(GRAVITY_SOLAR_BODY(name) / GRAVITY_SOLAR_BODY('Earth'), 3) AS gravity_earth_ratio
-FROM test
+FROM solar_system
 WHERE type IN ('Terrestrial', 'Gas Giant', 'Ice Giant')
 ORDER BY position;
 GO
@@ -147,7 +147,7 @@ SELECT
     ROUND(ORBITAL_PERIOD_SOLAR_BODY(name) / 365.256, 2) AS period_years,
     ROUND(POW(ORBITAL_PERIOD_SOLAR_BODY(name) / 365.256, 2), 2) AS period_squared,
     ROUND(POW(DISTANCE_SOLAR_BODY(name) / AU(), 3), 2) AS distance_cubed
-FROM test
+FROM solar_system
 WHERE type = 'Terrestrial'
 ORDER BY position;
 GO
@@ -159,7 +159,7 @@ SELECT
     ROUND(MASS_SOLAR_BODY(name) / MASS_SOLAR_BODY('Jupiter'), 3) AS jupiter_mass_ratio,
     ROUND(RADIUS_SOLAR_BODY(name) / RADIUS_SOLAR_BODY('Jupiter'), 3) AS jupiter_radius_ratio,
     MOONS_SOLAR_BODY(name) AS num_moons
-FROM test
+FROM solar_system
 WHERE type IN ('Gas Giant', 'Ice Giant')
 ORDER BY jupiter_mass_ratio DESC;
 GO
@@ -171,7 +171,7 @@ SELECT
     ROUND(RADIUS_SOLAR_BODY(name) / 1e6, 2) AS radius_million_m,
     ROUND(GRAVITY_SOLAR_BODY(name), 2) AS gravity_ms2,
     MOONS_SOLAR_BODY(name) AS num_moons
-FROM test
+FROM solar_system
 WHERE type = 'Dwarf Planet'
 ORDER BY mass_10e22_kg DESC;
 GO

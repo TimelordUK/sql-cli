@@ -71,7 +71,7 @@ def test_quoted_columns_with_hyphens():
 
     try:
         # Test selecting quoted columns
-        query = 'SELECT id, "Prod-Value", "Test-Value" FROM test'
+        query = 'SELECT id, "Prod-Value", "Test-Value" FROM data'
         results = run_query(query, csv_file)
 
         assert results is not None
@@ -92,7 +92,7 @@ def test_quoted_columns_with_spaces():
         csv_file = f.name
 
     try:
-        query = 'SELECT "Customer Name", "Total Amount" FROM test WHERE "Total Amount" > 150'
+        query = 'SELECT "Customer Name", "Total Amount" FROM data WHERE "Total Amount" > 150'
         results = run_query(query, csv_file)
 
         assert results is not None
@@ -132,7 +132,7 @@ def test_mixed_quoted_unquoted():
         csv_file = f.name
 
     try:
-        query = 'SELECT id, name, "Prod-Value", status FROM test'
+        query = 'SELECT id, name, "Prod-Value", status FROM data'
         results = run_query(query, csv_file)
 
         assert results is not None
@@ -154,7 +154,7 @@ def test_quoted_columns_in_where():
         csv_file = f.name
 
     try:
-        query = 'SELECT * FROM test WHERE "Sales-Amount" > 1500'
+        query = 'SELECT * FROM data WHERE "Sales-Amount" > 1500'
         results = run_query(query, csv_file)
 
         assert results is not None
@@ -175,7 +175,7 @@ def test_quoted_columns_in_order_by():
         csv_file = f.name
 
     try:
-        query = 'SELECT * FROM test ORDER BY "Prod-Value"'
+        query = 'SELECT * FROM data ORDER BY "Prod-Value"'
         results = run_query(query, csv_file)
 
         assert results is not None

@@ -9,7 +9,7 @@ fn get_value(view: &DataView, row_idx: usize, col_idx: usize) -> DataValue {
 }
 
 fn create_test_table() -> Arc<DataTable> {
-    let mut table = DataTable::new("test_dateadd");
+    let mut table = DataTable::new("test");
 
     // Add columns
     table.add_column(DataColumn::new("id"));
@@ -161,7 +161,7 @@ fn test_dateadd_seconds() {
 
 #[test]
 fn test_dateadd_with_datetime_input() {
-    let mut table = DataTable::new("test_datetime");
+    let mut table = DataTable::new("test");
     table.add_column(DataColumn::new("id"));
     table.add_column(DataColumn::new("start_time"));
 
@@ -202,7 +202,7 @@ fn test_dateadd_invalid_unit() {
 
 #[test]
 fn test_dateadd_different_date_formats() {
-    let mut table = DataTable::new("test_formats");
+    let mut table = DataTable::new("test");
     table.add_column(DataColumn::new("id"));
     table.add_column(DataColumn::new("us_date"));
     table.add_column(DataColumn::new("eu_date"));

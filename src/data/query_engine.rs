@@ -48,6 +48,36 @@ fn resolve_cte<'a>(
         .map(|(_, v)| v)
 }
 
+/// The table called `name`, when it is neither a CTE nor a temp table: the loaded
+/// file by its own name, or DUAL. Any other name is an error. It used to read the
+/// loaded file, whatever was asked for (P70).
+fn resolve_loaded_table(
+    table: &Arc<DataTable>,
+    context: &HashMap<String, Arc<DataView>>,
+    name: &str,
+) -> Result<Arc<DataTable>> {
+    if table.is_called(name) {
+        return Ok(table.clone());
+    }
+    if name.eq_ignore_ascii_case("DUAL") {
+        return Ok(Arc::new(DataTable::dual()));
+    }
+
+    // Names starting with `__` are CTEs of our own making.
+    let mut known: Vec<&str> = (context.keys().map(String::as_str))
+        .filter(|known| !known.starts_with("__"))
+        .chain([table.name.as_str()])
+        .filter(|known| *known != "DUAL")
+        .collect();
+    known.sort_unstable();
+    known.dedup();
+    Err(if known.is_empty() {
+        anyhow!("Unknown table '{name}': no file is loaded")
+    } else {
+        anyhow!("Unknown table '{name}'. Available: {}", known.join(", "))
+    })
+}
+
 /// Execution context for tracking table aliases and scope during query execution
 #[derive(Debug, Clone)]
 pub struct ExecutionContext {
@@ -1137,11 +1167,13 @@ impl QueryEngine {
     fn build_view_with_context_and_plan_and_exec(
         &self,
         table: Arc<DataTable>,
-        statement: SelectStatement,
+        mut statement: SelectStatement,
         cte_context: &mut HashMap<String, Arc<DataView>>,
         plan: &mut ExecutionPlanBuilder,
         exec_context: &mut ExecutionContext,
     ) -> Result<DataView> {
+        let set_operations = std::mem::take(&mut statement.set_operations);
+
         // First, process any CTEs that aren't already in the context
         for cte in &statement.ctes {
             // Skip if already processed (e.g., by execute_select for WEB CTEs)
@@ -1235,8 +1267,7 @@ impl QueryEngine {
 
                         Arc::new(materialized)
                     } else {
-                        // Regular table reference - use the provided table
-                        table.clone()
+                        resolve_loaded_table(&table, cte_context, table_name)?
                     }
                 }
                 TableSource::DerivedTable { query, alias } => {
@@ -1386,15 +1417,6 @@ impl QueryEngine {
 
             let join_executor = HashJoinExecutor::new(self.case_insensitive);
 
-            // Name of the main FROM table, so a plain base table can be joined to
-            // itself (P4: `FROM trades a JOIN trades b ...`). Derived tables / CTEs
-            // in the FROM don't have a re-referenceable base name and are skipped.
-            #[allow(deprecated)]
-            let base_table_name = match statement.from_source {
-                Some(TableSource::Table(ref n)) => Some(n.clone()),
-                _ => statement.from_table.clone(),
-            };
-
             let mut current_table = source_table;
 
             for (idx, join_clause) in statement.joins.iter().enumerate() {
@@ -1436,19 +1458,14 @@ impl QueryEngine {
                             }
 
                             Arc::new(materialized)
-                        } else if base_table_name.as_deref().is_some_and(|base| {
-                            if self.case_insensitive {
-                                base.eq_ignore_ascii_case(name)
-                            } else {
-                                base == name
-                            }
-                        }) {
-                            // Self-join of the base table (P4): re-reference the
-                            // already-loaded source. The right side's columns collide
-                            // by name with the left, so HashJoinExecutor renames them
-                            // to `<alias>.<col>` using join_clause.alias; we also rewrite
-                            // qualified names here so `b.col` resolves in projection.
-                            let mut materialized = (*table).clone();
+                        } else {
+                            // The loaded table, possibly joined to itself (P4). The
+                            // right side's columns collide by name with the left, so
+                            // HashJoinExecutor renames them to `<alias>.<col>` using
+                            // join_clause.alias; we also rewrite qualified names here
+                            // so `b.col` resolves in projection.
+                            let mut materialized =
+                                (*resolve_loaded_table(&table, cte_context, name)?).clone();
                             if let Some(ref alias) = join_clause.alias {
                                 for column in materialized.columns_mut() {
                                     if let Some(ref qualified_name) = column.qualified_name {
@@ -1465,10 +1482,6 @@ impl QueryEngine {
                                 }
                             }
                             Arc::new(materialized)
-                        } else {
-                            // For now, we need the actual table data
-                            // In a real implementation, this would load from file
-                            return Err(anyhow!("Cannot resolve table '{}' for JOIN", name));
                         }
                     }
                     TableSource::DerivedTable { query, alias: _ } => {
@@ -1518,12 +1531,203 @@ impl QueryEngine {
         };
 
         // Continue with the existing build_view logic but using final_table
-        self.build_view_internal_with_plan_and_exec(
-            final_table,
-            statement,
-            plan,
-            Some(exec_context),
-        )
+        let view = self.build_view_internal(final_table, statement, plan, Some(exec_context))?;
+        if set_operations.is_empty() {
+            return Ok(view);
+        }
+        self.apply_set_operations(view, set_operations, &table, cte_context, plan)
+    }
+
+    /// Combine `view`, the first SELECT, with the ones after it (UNION ALL, UNION,
+    /// INTERSECT, EXCEPT). `table` is the loaded file.
+    fn apply_set_operations(
+        &self,
+        view: DataView,
+        operations: Vec<(SetOperation, Box<SelectStatement>)>,
+        table: &Arc<DataTable>,
+        cte_context: &mut HashMap<String, Arc<DataView>>,
+        plan: &mut ExecutionPlanBuilder,
+    ) -> Result<DataView> {
+        let operation_count = operations.len();
+        plan.begin_step(
+            StepType::SetOperation,
+            format!("Process {} set operations", operation_count),
+        );
+        plan.set_rows_in(view.row_count());
+
+        // Materialize the first result set
+        let mut combined_table = self.materialize_view(view)?;
+        let first_columns = combined_table.column_names();
+        let first_column_count = first_columns.len();
+
+        // Track if any operation requires deduplication
+        let mut needs_deduplication = false;
+
+        // Process each set operation
+        for (idx, (operation, next_statement)) in operations.into_iter().enumerate() {
+            let op_start = Instant::now();
+            plan.begin_step(
+                StepType::SetOperation,
+                format!("{:?} operation #{}", operation, idx + 1),
+            );
+
+            // Execute the next SELECT statement
+            // with its own FROM: it shares nothing with the first one but the CTEs
+            let next_view = self.build_view_with_context_and_plan(
+                table.clone(),
+                *next_statement,
+                cte_context,
+                plan,
+            )?;
+
+            // Materialize the next result set
+            let next_table = self.materialize_view(next_view)?;
+            let next_columns = next_table.column_names();
+            let next_column_count = next_columns.len();
+
+            // Validate schema compatibility
+            if first_column_count != next_column_count {
+                return Err(anyhow!(
+                    "UNION queries must have the same number of columns: first query has {} columns, but query #{} has {} columns",
+                    first_column_count,
+                    idx + 2,
+                    next_column_count
+                ));
+            }
+
+            // Warn if column names don't match (but allow it - some SQL dialects do)
+            for (col_idx, (first_col, next_col)) in
+                first_columns.iter().zip(next_columns.iter()).enumerate()
+            {
+                if !first_col.eq_ignore_ascii_case(next_col) {
+                    debug!(
+                        "UNION column name mismatch at position {}: '{}' vs '{}' (using first query's name)",
+                        col_idx + 1,
+                        first_col,
+                        next_col
+                    );
+                }
+            }
+
+            plan.add_detail(format!("Left: {} rows", combined_table.row_count()));
+            plan.add_detail(format!("Right: {} rows", next_table.row_count()));
+
+            // Perform the set operation
+            match operation {
+                SetOperation::UnionAll => {
+                    // UNION ALL: Simply concatenate all rows without deduplication
+                    for row in next_table.rows.iter() {
+                        combined_table.add_row(row.clone());
+                    }
+                    plan.add_detail(format!(
+                        "Result: {} rows (no deduplication)",
+                        combined_table.row_count()
+                    ));
+                }
+                SetOperation::Union => {
+                    // UNION: Concatenate all rows first, deduplicate at the end
+                    for row in next_table.rows.iter() {
+                        combined_table.add_row(row.clone());
+                    }
+                    needs_deduplication = true;
+                    plan.add_detail(format!(
+                        "Combined: {} rows (deduplication pending)",
+                        combined_table.row_count()
+                    ));
+                }
+                SetOperation::Intersect => {
+                    // INTERSECT [DISTINCT]: keep only rows present in BOTH
+                    // sides, deduplicated. The row key is the Debug form of
+                    // the whole value vector — the same equality basis
+                    // apply_distinct() uses for UNION.
+                    let right_keys: std::collections::HashSet<String> = next_table
+                        .rows
+                        .iter()
+                        .map(|r| format!("{:?}", r.values))
+                        .collect();
+                    let mut seen = std::collections::HashSet::new();
+                    let retained: Vec<_> = combined_table
+                        .rows
+                        .iter()
+                        .filter(|r| {
+                            let key = format!("{:?}", r.values);
+                            right_keys.contains(&key) && seen.insert(key)
+                        })
+                        .cloned()
+                        .collect();
+                    combined_table.rows = retained;
+                    plan.add_detail(format!(
+                        "Result: {} rows (intersection, deduplicated)",
+                        combined_table.row_count()
+                    ));
+                }
+                SetOperation::Except => {
+                    // EXCEPT [DISTINCT]: keep rows from the left that do NOT
+                    // appear in the right, deduplicated.
+                    let right_keys: std::collections::HashSet<String> = next_table
+                        .rows
+                        .iter()
+                        .map(|r| format!("{:?}", r.values))
+                        .collect();
+                    let mut seen = std::collections::HashSet::new();
+                    let retained: Vec<_> = combined_table
+                        .rows
+                        .iter()
+                        .filter(|r| {
+                            let key = format!("{:?}", r.values);
+                            !right_keys.contains(&key) && seen.insert(key)
+                        })
+                        .cloned()
+                        .collect();
+                    combined_table.rows = retained;
+                    plan.add_detail(format!(
+                        "Result: {} rows (difference, deduplicated)",
+                        combined_table.row_count()
+                    ));
+                }
+            }
+
+            plan.add_detail(format!(
+                "Operation time: {:.3}ms",
+                op_start.elapsed().as_secs_f64() * 1000.0
+            ));
+            plan.set_rows_out(combined_table.row_count());
+            plan.end_step();
+        }
+
+        plan.set_rows_out(combined_table.row_count());
+        plan.add_detail(format!(
+            "Combined result: {} rows after {} operations",
+            combined_table.row_count(),
+            operation_count
+        ));
+        plan.end_step();
+
+        // Create a new view from the combined table
+        let mut view = DataView::new(Arc::new(combined_table));
+
+        // Apply deduplication if any UNION (not UNION ALL) operation was used
+        if needs_deduplication {
+            plan.begin_step(
+                StepType::Distinct,
+                "UNION deduplication - remove duplicate rows".to_string(),
+            );
+            plan.set_rows_in(view.row_count());
+            plan.add_detail(format!("Input: {} rows", view.row_count()));
+
+            let distinct_start = Instant::now();
+            view = self.apply_distinct(view)?;
+
+            plan.set_rows_out(view.row_count());
+            plan.add_detail(format!("Output: {} unique rows", view.row_count()));
+            plan.add_detail(format!(
+                "Deduplication time: {:.3}ms",
+                distinct_start.elapsed().as_secs_f64() * 1000.0
+            ));
+            plan.end_step();
+        }
+
+        Ok(view)
     }
 
     /// Materialize a DataView into a new DataTable
@@ -1568,24 +1772,6 @@ impl QueryEngine {
     }
 
     fn build_view_internal(
-        &self,
-        table: Arc<DataTable>,
-        statement: SelectStatement,
-    ) -> Result<DataView> {
-        let mut dummy_plan = ExecutionPlanBuilder::new();
-        self.build_view_internal_with_plan(table, statement, &mut dummy_plan)
-    }
-
-    fn build_view_internal_with_plan(
-        &self,
-        table: Arc<DataTable>,
-        statement: SelectStatement,
-        plan: &mut ExecutionPlanBuilder,
-    ) -> Result<DataView> {
-        self.build_view_internal_with_plan_and_exec(table, statement, plan, None)
-    }
-
-    fn build_view_internal_with_plan_and_exec(
         &self,
         table: Arc<DataTable>,
         statement: SelectStatement,
@@ -1806,195 +1992,6 @@ impl QueryEngine {
             plan.set_rows_out(view.row_count());
             plan.add_detail(format!("Output: {} rows", view.row_count()));
             plan.end_step();
-        }
-
-        // Process set operations (UNION ALL, UNION, INTERSECT, EXCEPT)
-        if !statement.set_operations.is_empty() {
-            plan.begin_step(
-                StepType::SetOperation,
-                format!("Process {} set operations", statement.set_operations.len()),
-            );
-            plan.set_rows_in(view.row_count());
-
-            // Materialize the first result set
-            let mut combined_table = self.materialize_view(view)?;
-            let first_columns = combined_table.column_names();
-            let first_column_count = first_columns.len();
-
-            // Track if any operation requires deduplication
-            let mut needs_deduplication = false;
-
-            // Process each set operation
-            for (idx, (operation, next_statement)) in statement.set_operations.iter().enumerate() {
-                let op_start = Instant::now();
-                plan.begin_step(
-                    StepType::SetOperation,
-                    format!("{:?} operation #{}", operation, idx + 1),
-                );
-
-                // Execute the next SELECT statement
-                // We need to pass the original table and exec_context for proper resolution
-                let next_view = if let Some(exec_ctx) = exec_context {
-                    self.build_view_internal_with_plan_and_exec(
-                        table.clone(),
-                        *next_statement.clone(),
-                        plan,
-                        Some(exec_ctx),
-                    )?
-                } else {
-                    self.build_view_internal_with_plan(
-                        table.clone(),
-                        *next_statement.clone(),
-                        plan,
-                    )?
-                };
-
-                // Materialize the next result set
-                let next_table = self.materialize_view(next_view)?;
-                let next_columns = next_table.column_names();
-                let next_column_count = next_columns.len();
-
-                // Validate schema compatibility
-                if first_column_count != next_column_count {
-                    return Err(anyhow!(
-                        "UNION queries must have the same number of columns: first query has {} columns, but query #{} has {} columns",
-                        first_column_count,
-                        idx + 2,
-                        next_column_count
-                    ));
-                }
-
-                // Warn if column names don't match (but allow it - some SQL dialects do)
-                for (col_idx, (first_col, next_col)) in
-                    first_columns.iter().zip(next_columns.iter()).enumerate()
-                {
-                    if !first_col.eq_ignore_ascii_case(next_col) {
-                        debug!(
-                            "UNION column name mismatch at position {}: '{}' vs '{}' (using first query's name)",
-                            col_idx + 1,
-                            first_col,
-                            next_col
-                        );
-                    }
-                }
-
-                plan.add_detail(format!("Left: {} rows", combined_table.row_count()));
-                plan.add_detail(format!("Right: {} rows", next_table.row_count()));
-
-                // Perform the set operation
-                match operation {
-                    SetOperation::UnionAll => {
-                        // UNION ALL: Simply concatenate all rows without deduplication
-                        for row in next_table.rows.iter() {
-                            combined_table.add_row(row.clone());
-                        }
-                        plan.add_detail(format!(
-                            "Result: {} rows (no deduplication)",
-                            combined_table.row_count()
-                        ));
-                    }
-                    SetOperation::Union => {
-                        // UNION: Concatenate all rows first, deduplicate at the end
-                        for row in next_table.rows.iter() {
-                            combined_table.add_row(row.clone());
-                        }
-                        needs_deduplication = true;
-                        plan.add_detail(format!(
-                            "Combined: {} rows (deduplication pending)",
-                            combined_table.row_count()
-                        ));
-                    }
-                    SetOperation::Intersect => {
-                        // INTERSECT [DISTINCT]: keep only rows present in BOTH
-                        // sides, deduplicated. The row key is the Debug form of
-                        // the whole value vector — the same equality basis
-                        // apply_distinct() uses for UNION.
-                        let right_keys: std::collections::HashSet<String> = next_table
-                            .rows
-                            .iter()
-                            .map(|r| format!("{:?}", r.values))
-                            .collect();
-                        let mut seen = std::collections::HashSet::new();
-                        let retained: Vec<_> = combined_table
-                            .rows
-                            .iter()
-                            .filter(|r| {
-                                let key = format!("{:?}", r.values);
-                                right_keys.contains(&key) && seen.insert(key)
-                            })
-                            .cloned()
-                            .collect();
-                        combined_table.rows = retained;
-                        plan.add_detail(format!(
-                            "Result: {} rows (intersection, deduplicated)",
-                            combined_table.row_count()
-                        ));
-                    }
-                    SetOperation::Except => {
-                        // EXCEPT [DISTINCT]: keep rows from the left that do NOT
-                        // appear in the right, deduplicated.
-                        let right_keys: std::collections::HashSet<String> = next_table
-                            .rows
-                            .iter()
-                            .map(|r| format!("{:?}", r.values))
-                            .collect();
-                        let mut seen = std::collections::HashSet::new();
-                        let retained: Vec<_> = combined_table
-                            .rows
-                            .iter()
-                            .filter(|r| {
-                                let key = format!("{:?}", r.values);
-                                !right_keys.contains(&key) && seen.insert(key)
-                            })
-                            .cloned()
-                            .collect();
-                        combined_table.rows = retained;
-                        plan.add_detail(format!(
-                            "Result: {} rows (difference, deduplicated)",
-                            combined_table.row_count()
-                        ));
-                    }
-                }
-
-                plan.add_detail(format!(
-                    "Operation time: {:.3}ms",
-                    op_start.elapsed().as_secs_f64() * 1000.0
-                ));
-                plan.set_rows_out(combined_table.row_count());
-                plan.end_step();
-            }
-
-            plan.set_rows_out(combined_table.row_count());
-            plan.add_detail(format!(
-                "Combined result: {} rows after {} operations",
-                combined_table.row_count(),
-                statement.set_operations.len()
-            ));
-            plan.end_step();
-
-            // Create a new view from the combined table
-            view = DataView::new(Arc::new(combined_table));
-
-            // Apply deduplication if any UNION (not UNION ALL) operation was used
-            if needs_deduplication {
-                plan.begin_step(
-                    StepType::Distinct,
-                    "UNION deduplication - remove duplicate rows".to_string(),
-                );
-                plan.set_rows_in(view.row_count());
-                plan.add_detail(format!("Input: {} rows", view.row_count()));
-
-                let distinct_start = Instant::now();
-                view = self.apply_distinct(view)?;
-
-                plan.set_rows_out(view.row_count());
-                plan.add_detail(format!("Output: {} unique rows", view.row_count()));
-                plan.add_detail(format!(
-                    "Deduplication time: {:.3}ms",
-                    distinct_start.elapsed().as_secs_f64() * 1000.0
-                ));
-                plan.end_step();
-            }
         }
 
         Ok(view)
@@ -3240,9 +3237,7 @@ mod tests {
         let table = create_test_table();
         let engine = QueryEngine::new();
 
-        let view = engine
-            .execute(table.clone(), "SELECT * FROM users")
-            .unwrap();
+        let view = engine.execute(table.clone(), "SELECT * FROM test").unwrap();
         assert_eq!(view.row_count(), 3);
         assert_eq!(view.column_count(), 3);
     }
@@ -3253,7 +3248,7 @@ mod tests {
         let engine = QueryEngine::new();
 
         let view = engine
-            .execute(table.clone(), "SELECT name, age FROM users")
+            .execute(table.clone(), "SELECT name, age FROM test")
             .unwrap();
         assert_eq!(view.row_count(), 3);
         assert_eq!(view.column_count(), 2);
@@ -3265,7 +3260,7 @@ mod tests {
         let engine = QueryEngine::new();
 
         let view = engine
-            .execute(table.clone(), "SELECT * FROM users LIMIT 2")
+            .execute(table.clone(), "SELECT * FROM test LIMIT 2")
             .unwrap();
         assert_eq!(view.row_count(), 2);
     }

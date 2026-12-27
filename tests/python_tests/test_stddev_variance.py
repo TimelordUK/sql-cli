@@ -52,7 +52,7 @@ class TestBasicVariance:
     
     def test_variance_simple(self, numeric_data):
         """Test VARIANCE on simple numeric data."""
-        query = "SELECT VARIANCE(value) as variance FROM test"
+        query = "SELECT VARIANCE(value) as variance FROM data"
         results = run_sql_query(numeric_data, query)
         
         assert len(results) == 1
@@ -64,7 +64,7 @@ class TestBasicVariance:
     
     def test_stddev_simple(self, numeric_data):
         """Test STDDEV on simple numeric data."""
-        query = "SELECT STDDEV(value) as stddev FROM test"
+        query = "SELECT STDDEV(value) as stddev FROM data"
         results = run_sql_query(numeric_data, query)
         
         assert len(results) == 1
@@ -78,7 +78,7 @@ class TestBasicVariance:
                       AVG(value) as mean,
                       VARIANCE(value) as variance, 
                       STDDEV(value) as stddev 
-                   FROM test"""
+                   FROM data"""
         results = run_sql_query(numeric_data, query)
         
         assert len(results) == 1
@@ -111,7 +111,7 @@ class TestVarianceWithNulls:
     
     def test_variance_ignores_nulls(self, data_with_nulls):
         """Test that VARIANCE ignores NULL values."""
-        query = "SELECT COUNT(value) as count, VARIANCE(value) as variance FROM test"
+        query = "SELECT COUNT(value) as count, VARIANCE(value) as variance FROM data"
         results = run_sql_query(data_with_nulls, query)
         
         assert len(results) == 1
@@ -127,7 +127,7 @@ class TestVarianceWithNulls:
     
     def test_stddev_ignores_nulls(self, data_with_nulls):
         """Test that STDDEV ignores NULL values."""
-        query = "SELECT STDDEV(value) as stddev FROM test"
+        query = "SELECT STDDEV(value) as stddev FROM data"
         results = run_sql_query(data_with_nulls, query)
         
         assert len(results) == 1
@@ -160,7 +160,7 @@ C,100"""
                           COUNT(*) as count,
                           AVG(value) as mean,
                           VARIANCE(value) as variance 
-                   FROM test 
+                   FROM data 
                    GROUP BY category 
                    ORDER BY category"""
         results = run_sql_query(grouped_data, query)
@@ -189,7 +189,7 @@ C,100"""
     def test_stddev_with_group_by(self, grouped_data):
         """Test STDDEV with GROUP BY."""
         query = """SELECT category, STDDEV(value) as stddev 
-                   FROM test 
+                   FROM data 
                    GROUP BY category 
                    ORDER BY category"""
         results = run_sql_query(grouped_data, query)
@@ -207,7 +207,7 @@ C,100"""
         query = """SELECT category, 
                           COUNT(*) as count,
                           VARIANCE(value) as variance 
-                   FROM test 
+                   FROM data 
                    GROUP BY category 
                    HAVING variance > 0
                    ORDER BY category"""
@@ -245,7 +245,7 @@ class TestVarianceEdgeCases:
     
     def test_variance_single_value(self, single_value):
         """Test VARIANCE with single value (should be NULL for sample variance)."""
-        query = "SELECT VARIANCE(value) as variance, COUNT(value) as count FROM test"
+        query = "SELECT VARIANCE(value) as variance, COUNT(value) as count FROM data"
         results = run_sql_query(single_value, query)
 
         assert len(results) == 1
@@ -256,7 +256,7 @@ class TestVarianceEdgeCases:
     
     def test_stddev_single_value(self, single_value):
         """Test STDDEV with single value (should be NULL for sample stddev)."""
-        query = "SELECT STDDEV(value) as stddev, COUNT(value) as count FROM test"
+        query = "SELECT STDDEV(value) as stddev, COUNT(value) as count FROM data"
         results = run_sql_query(single_value, query)
 
         assert len(results) == 1
@@ -267,7 +267,7 @@ class TestVarianceEdgeCases:
     
     def test_variance_same_values(self, same_values):
         """Test VARIANCE when all values are the same (should be 0)."""
-        query = "SELECT VARIANCE(value) as variance FROM test"
+        query = "SELECT VARIANCE(value) as variance FROM data"
         results = run_sql_query(same_values, query)
         
         assert len(results) == 1
@@ -276,7 +276,7 @@ class TestVarianceEdgeCases:
     
     def test_stddev_same_values(self, same_values):
         """Test STDDEV when all values are the same (should be 0)."""
-        query = "SELECT STDDEV(value) as stddev FROM test"
+        query = "SELECT STDDEV(value) as stddev FROM data"
         results = run_sql_query(same_values, query)
         
         assert len(results) == 1
@@ -302,7 +302,7 @@ class TestVarianceWithMixedTypes:
     
     def test_variance_mixed_types(self, mixed_numeric_data):
         """Test VARIANCE with mixed integer and float values."""
-        query = "SELECT VARIANCE(value) as variance FROM test"
+        query = "SELECT VARIANCE(value) as variance FROM data"
         results = run_sql_query(mixed_numeric_data, query)
         
         assert len(results) == 1
@@ -316,7 +316,7 @@ class TestVarianceWithMixedTypes:
     
     def test_stddev_mixed_types(self, mixed_numeric_data):
         """Test STDDEV with mixed integer and float values."""
-        query = "SELECT STDDEV(value) as stddev FROM test"
+        query = "SELECT STDDEV(value) as stddev FROM data"
         results = run_sql_query(mixed_numeric_data, query)
         
         assert len(results) == 1

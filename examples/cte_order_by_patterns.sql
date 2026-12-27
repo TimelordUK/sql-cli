@@ -11,7 +11,7 @@ WITH planet_data AS (
     SELECT 
         name,
         GRAVITY_SOLAR_BODY(name) AS gravity_ms2
-    FROM test
+    FROM solar_system
     WHERE type != 'Star'
 )
 SELECT 
@@ -27,7 +27,7 @@ WITH planet_data AS (
     SELECT 
         name,
         GRAVITY_SOLAR_BODY(name) AS gravity_ms2
-    FROM test
+    FROM solar_system
     WHERE type != 'Star'
 )
 SELECT 
@@ -44,7 +44,7 @@ WITH planet_data AS (
     SELECT 
         name,
         GRAVITY_SOLAR_BODY(name) AS gravity_ms2
-    FROM test
+    FROM solar_system
     WHERE type != 'Star'
 )
 SELECT 
@@ -62,7 +62,7 @@ WITH calculations AS (
         MASS_SOLAR_BODY(name) AS mass_kg,
         RADIUS_SOLAR_BODY(name) AS radius_m,
         GRAVITY_SOLAR_BODY(name) AS gravity_ms2
-    FROM test
+    FROM solar_system
     WHERE type IN ('Terrestrial', 'Gas Giant', 'Ice Giant')
 )
 SELECT 
@@ -85,7 +85,7 @@ WITH categorized AS (
             WHEN GRAVITY_SOLAR_BODY(name) < 15 THEN 2  -- Medium gravity
             ELSE 3  -- High gravity
         END AS gravity_priority
-    FROM test
+    FROM solar_system
     WHERE name != 'Sun'
 )
 SELECT 

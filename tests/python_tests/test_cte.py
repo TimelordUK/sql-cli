@@ -34,7 +34,7 @@ class TestBasicCTE:
     
     def test_simple_cte(self):
         """Test a simple CTE that selects columns"""
-        query = "WITH t AS (SELECT a, b FROM test) SELECT * FROM t"
+        query = "WITH t AS (SELECT a, b FROM data) SELECT * FROM t"
         results = run_query(query)
         
         assert len(results) == 20
@@ -45,7 +45,7 @@ class TestBasicCTE:
     
     def test_cte_with_where(self):
         """Test CTE with WHERE clause in main query"""
-        query = "WITH nums AS (SELECT a, b FROM test) SELECT * FROM nums WHERE a > 10"
+        query = "WITH nums AS (SELECT a, b FROM data) SELECT * FROM nums WHERE a > 10"
         results = run_query(query)
         
         assert len(results) == 10
@@ -56,7 +56,7 @@ class TestBasicCTE:
         query = """
         WITH calc AS (
             SELECT a, b, a * b as product 
-            FROM test
+            FROM data
         )
         SELECT * FROM calc WHERE product > 100
         """
@@ -73,7 +73,7 @@ class TestBasicCTE:
         query = """
         WITH prime_check AS (
             SELECT a, MOD(a, 2) = 0 as is_even
-            FROM test
+            FROM data
         )
         SELECT * FROM prime_check WHERE is_even = true
         """
@@ -88,8 +88,8 @@ class TestBasicCTE:
         """Test multiple CTEs in one query"""
         query = """
         WITH 
-            first AS (SELECT a, b FROM test WHERE a <= 5),
-            second AS (SELECT a, b FROM test WHERE a > 5 AND a <= 10)
+            first AS (SELECT a, b FROM data WHERE a <= 5),
+            second AS (SELECT a, b FROM data WHERE a > 5 AND a <= 10)
         SELECT * FROM first
         """
         results = run_query(query)
@@ -102,7 +102,7 @@ class TestBasicCTE:
         query = """
         WITH summary AS (
             SELECT COUNT(*) as total, MAX(a) as max_a, MIN(a) as min_a
-            FROM test
+            FROM data
         )
         SELECT * FROM summary
         """
@@ -118,7 +118,7 @@ class TestBasicCTE:
         query = """
         WITH renamed AS (
             SELECT a as id, b as value
-            FROM test
+            FROM data
         )
         SELECT * FROM renamed WHERE id > 5
         """
@@ -139,7 +139,7 @@ class TestCTEEdgeCases:
         query = """
         WITH calc AS (
             SELECT a, a + b as sum_val
-            FROM test
+            FROM data
         )
         SELECT * FROM calc WHERE sum_val > 50
         """
@@ -160,7 +160,7 @@ class TestCTEEdgeCases:
                     WHEN a <= 15 THEN 'medium'
                     ELSE 'large'
                 END as category
-            FROM test
+            FROM data
         )
         SELECT * FROM categorized WHERE category = 'small'
         """

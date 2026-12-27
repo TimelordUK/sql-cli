@@ -3,7 +3,7 @@ use sql_cli::data::query_engine::QueryEngine;
 use std::sync::Arc;
 
 fn create_test_table() -> Arc<DataTable> {
-    let mut table = DataTable::new("test_typos");
+    let mut table = DataTable::new("test");
 
     // Add columns
     table.add_column(DataColumn::new("id"));

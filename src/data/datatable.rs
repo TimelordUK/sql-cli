@@ -521,6 +521,45 @@ impl DataRow {
     }
 }
 
+/// Metadata key: the name of the file a table came from, without its extension.
+pub const FILE_STEM: &str = "file_stem";
+
+/// Sanitize table name by removing special characters and limiting length
+#[must_use]
+pub fn sanitize_table_name(name: &str) -> String {
+    // Replace spaces and other problematic characters with underscores
+    // to create SQL-friendly table names
+    // Examples: "Business Crime Borough Level" -> "Business_Crime_Borough_Level"
+    let sanitized: String = name
+        .trim()
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+
+    // If the sanitized name is too complex (too long or has too many underscores),
+    // fall back to a simple default name
+    const MAX_LENGTH: usize = 30;
+    const MAX_UNDERSCORES: usize = 5;
+
+    let underscore_count = sanitized.chars().filter(|&c| c == '_').count();
+
+    if sanitized.len() > MAX_LENGTH || underscore_count > MAX_UNDERSCORES {
+        // Use a simple fallback name
+        "data".to_string()
+    } else if sanitized.is_empty() || sanitized.chars().all(|c| c == '_') {
+        // If the name is empty or all underscores after sanitization
+        "data".to_string()
+    } else {
+        sanitized
+    }
+}
+
 /// The main `DataTable` structure
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DataTable {
@@ -550,6 +589,23 @@ impl DataTable {
             .add_row(DataRow::new(vec![DataValue::String("X".to_string())]))
             .unwrap();
         table
+    }
+
+    /// Whether a query may call this table `name`, ignoring case. The loaded file
+    /// answers to its own name, that name made SQL-friendly (`my-file` as
+    /// `my_file`), and always to `data`, for scripts and tools that do not know
+    /// what the file is called.
+    #[must_use]
+    pub fn is_called(&self, name: &str) -> bool {
+        let same = |own: &str| own.eq_ignore_ascii_case(name);
+        if self.name == "DUAL" {
+            return same("DUAL");
+        }
+        same("data")
+            || [Some(&self.name), self.metadata.get(FILE_STEM)]
+                .into_iter()
+                .flatten()
+                .any(|own| same(own) || same(&sanitize_table_name(own)))
     }
 
     pub fn add_column(&mut self, column: DataColumn) -> &mut Self {

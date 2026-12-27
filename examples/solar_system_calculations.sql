@@ -13,7 +13,7 @@ SELECT
     ROUND(MASS_SOLAR_BODY(name) / 1e24, 3) AS mass_10e24_kg,
     ROUND(RADIUS_SOLAR_BODY(name) / 1e6, 3) AS radius_million_m,
     ROUND(GRAVITY_SOLAR_BODY(name), 2) AS surface_gravity_ms2
-FROM test
+FROM solar_system
 WHERE name != 'Moon'
 ORDER BY mass_10e24_kg;
 GO
@@ -24,7 +24,7 @@ SELECT
     type,
     ROUND(GRAVITY_SOLAR_BODY(name), 2) AS gravity_ms2,
     ROUND(GRAVITY_SOLAR_BODY(name) / 9.807, 3) AS earth_g
-FROM test
+FROM solar_system
 WHERE type IN ('Terrestrial', 'Dwarf Planet')
 ORDER BY gravity_ms2 DESC;
 GO
@@ -34,7 +34,7 @@ SELECT
     name,
     type,
     ROUND(ESCAPE_VELOCITY_SOLAR_BODY(name) / 1000, 2) AS escape_velocity_kms
-FROM test
+FROM solar_system
 WHERE name != 'Moon'
 ORDER BY escape_velocity_kms DESC;
 GO
@@ -46,7 +46,7 @@ SELECT
     mean_distance_au,
     ROUND(ORBITAL_PERIOD_SOLAR_BODY(name), 1) AS orbital_period_days,
     ROUND(ORBITAL_PERIOD_SOLAR_BODY(name) / 365.256, 2) AS orbital_period_years
-FROM test
+FROM solar_system
 WHERE type != 'Star' AND name != 'Moon'
 ORDER BY mean_distance_au;
 GO
@@ -63,7 +63,7 @@ SELECT
         WHEN DENSITY_SOLAR_BODY(name) < 5000 THEN 'Rocky/Metallic'
         ELSE 'Metallic'
     END AS density_class
-FROM test
+FROM solar_system
 WHERE name != 'Moon'
 ORDER BY density_kgm3 DESC;
 GO
@@ -73,7 +73,7 @@ SELECT
     name,
     type,
     MOONS_SOLAR_BODY(name) AS num_moons
-FROM test
+FROM solar_system
 WHERE type IN ('Terrestrial', 'Gas Giant', 'Ice Giant', 'Dwarf Planet')
 ORDER BY num_moons DESC;
 GO
@@ -89,7 +89,7 @@ SELECT
         WHEN ROTATION_PERIOD_SOLAR_BODY(name) < 48 THEN 'Similar to Earth day'
         ELSE 'Much longer than Earth day'
     END AS day_comparison
-FROM test
+FROM solar_system
 WHERE type != 'Star' AND name != 'Moon'
 ORDER BY rotation_hours;
 GO
@@ -101,7 +101,7 @@ SELECT
     ROUND(DISTANCE_SOLAR_BODY(name) / AU(), 2) AS distance_au_calc,
     ROUND(DISTANCE_SOLAR_BODY(name) / 1e9, 1) AS distance_million_km,
     ROUND(DISTANCE_SOLAR_BODY(name) / LIGHT_YEAR(), 6) AS distance_light_years
-FROM test
+FROM solar_system
 WHERE type != 'Star' AND name != 'Moon'
 ORDER BY mean_distance_au;
 GO
@@ -113,7 +113,7 @@ SELECT
     LAG(name, 1) OVER (ORDER BY mean_distance_au) AS previous_body,
     LAG(mean_distance_au, 1) OVER (ORDER BY mean_distance_au) AS prev_distance_au,
     ROUND(mean_distance_au - LAG(mean_distance_au, 1) OVER (ORDER BY mean_distance_au), 3) AS gap_au
-FROM test
+FROM solar_system
 WHERE type IN ('Terrestrial', 'Gas Giant', 'Ice Giant')
 ORDER BY mean_distance_au;
 GO
@@ -127,7 +127,7 @@ SELECT
     ROUND(POW(ORBITAL_PERIOD_SOLAR_BODY(name) / 365.256, 2), 2) AS period_squared,
     ROUND(POW(mean_distance_au, 3), 2) AS distance_cubed,
     ROUND(POW(ORBITAL_PERIOD_SOLAR_BODY(name) / 365.256, 2) / POW(mean_distance_au, 3), 3) AS keplers_constant
-FROM test
+FROM solar_system
 WHERE type IN ('Terrestrial', 'Gas Giant', 'Ice Giant') 
 ORDER BY mean_distance_au;
 GO
@@ -139,7 +139,7 @@ SELECT
     ROUND(GRAVITY_SOLAR_BODY(name), 2) AS gravity_ms2,
     ROUND(100 * GRAVITY_SOLAR_BODY(name), 0) AS weight_100kg_newtons,
     ROUND(100 * GRAVITY_SOLAR_BODY(name) / 9.807, 1) AS apparent_weight_kg
-FROM test
+FROM solar_system
 WHERE type IN ('Terrestrial', 'Dwarf Planet', 'Moon')
 ORDER BY gravity_ms2 DESC;
 GO
@@ -151,7 +151,7 @@ SELECT
     ROUND(4.0/3.0 * PI() * POW(RADIUS_SOLAR_BODY(name), 3) / 1e18, 2) AS volume_billion_km3,
     ROUND(MASS_SOLAR_BODY(name) / (4.0/3.0 * PI() * POW(RADIUS_SOLAR_BODY(name), 3)), 0) AS calc_density_kgm3,
     ROUND(DENSITY_SOLAR_BODY(name), 0) AS stored_density_kgm3
-FROM test
+FROM solar_system
 WHERE name IN ('Earth', 'Mars', 'Jupiter', 'Saturn', 'Pluto')
 ORDER BY volume_billion_km3 DESC;
 GO

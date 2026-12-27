@@ -1,6 +1,6 @@
 use crate::data::csv_datasource::CsvApiClient;
 use crate::data::data_view::DataView;
-use crate::data::datatable::DataTable;
+use crate::data::datatable::{DataTable, FILE_STEM};
 use crate::ui::utils::enhanced_tui_helpers;
 use anyhow::Result;
 use std::path::Path;
@@ -151,12 +151,17 @@ impl DataLoaderService {
     /// Create a `DataLoadResult` from a `DataTable`
     fn create_result(
         &self,
-        datatable: DataTable,
+        mut datatable: DataTable,
         source_path: String,
         table_name: String,
         raw_table_name: String,
         load_time: std::time::Duration,
     ) -> Result<DataLoadResult> {
+        // `table_name` may have been made SQL-friendly; the file's own name works too
+        datatable
+            .metadata
+            .insert(FILE_STEM.to_string(), raw_table_name.clone());
+
         // Create initial DataView
         let initial_row_count = datatable.row_count();
         let initial_column_count = datatable.column_count();

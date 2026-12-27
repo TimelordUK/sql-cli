@@ -4,7 +4,7 @@ with is_prime as
     select
       n as n,
       is_prime(n) as n_prime 
-    from numbers
+    from numbers_1_to_100
   ) 
   select n,n_prime 
     from is_prime 

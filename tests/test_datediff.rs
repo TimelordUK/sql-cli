@@ -9,7 +9,7 @@ fn get_value(view: &DataView, row_idx: usize, col_idx: usize) -> DataValue {
 }
 
 fn create_test_table() -> Arc<DataTable> {
-    let mut table = DataTable::new("test_dates");
+    let mut table = DataTable::new("test");
 
     // Add columns
     table.add_column(DataColumn::new("id"));

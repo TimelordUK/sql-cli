@@ -9,7 +9,6 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use crate::data::data_view::DataView;
-use crate::data::datatable::DataTable;
 use crate::data::query_engine::QueryEngine;
 use crate::query_plan::{create_pipeline_with_config, IntoClauseRemover};
 use crate::sql::parser::ast::SelectStatement;
@@ -117,59 +116,15 @@ impl StatementExecutor {
         // Step 0: Check if this statement has an INTO clause (before preprocessing removes it!)
         let into_table_name = stmt.into_table.as_ref().map(|it| it.name.clone());
 
-        // Step 1: Determine source table
-        // NOTE: This is determined BEFORE preprocessing, so any CTEs added by
-        // transformers (like ExpressionLifter) won't be visible yet.
-        // For queries that will have CTEs added during preprocessing, we extract
-        // the base table from the inner query structure.
-        let source_table = if let Some(ref from_source) = stmt.from_source {
-            match from_source {
-                crate::sql::parser::ast::TableSource::Table(table_name) => {
-                    // Could be a regular table or will become a CTE reference after preprocessing
-                    context.resolve_table(table_name)
-                }
-                crate::sql::parser::ast::TableSource::DerivedTable { query, .. } => {
-                    // For derived tables, recursively find the base table
-                    Self::extract_base_table(&**query, context)
-                }
-                crate::sql::parser::ast::TableSource::Pivot { source, .. } => {
-                    // For PIVOT (though it should be expanded), extract from source
-                    Self::extract_base_table_from_source(source, context, &stmt)
-                }
-            }
-        } else {
-            // Fallback to deprecated field for backward compatibility
-            #[allow(deprecated)]
-            if let Some(ref from_table) = stmt.from_table {
-                context.resolve_table(from_table)
-            } else {
-                // No FROM clause - use DUAL table for expression evaluation
-                Arc::new(DataTable::dual())
-            }
-        };
-
         // Step 2: Apply preprocessing pipeline (if applicable)
         let preprocess_start = Instant::now();
         let (transformed_stmt, preprocessing_applied) = self.apply_preprocessing(stmt)?;
         stats.preprocessing_time_ms = preprocess_start.elapsed().as_secs_f64() * 1000.0;
         stats.preprocessing_applied = preprocessing_applied;
 
-        // Step 2.5: Re-check source table if preprocessing added CTEs
-        // If the transformed statement has CTEs (e.g., from ExpressionLifter),
-        // we need to use the source table that was passed in, not the extracted base table,
-        // because the CTE itself becomes the data source.
-        let final_source_table = if !transformed_stmt.ctes.is_empty() {
-            // Has CTEs - need to extract base table from the actual CTE definitions
-            // to get the underlying data source
-            Self::extract_base_table(&transformed_stmt, context)
-        } else {
-            source_table
-        };
-
         // Step 3: Execute the transformed statement directly via QueryEngine
         let exec_start = Instant::now();
-        let result_view =
-            self.execute_ast(transformed_stmt.clone(), final_source_table, context)?;
+        let result_view = self.execute_ast(transformed_stmt.clone(), context)?;
         stats.execution_time_ms = exec_start.elapsed().as_secs_f64() * 1000.0;
 
         // Step 4: If this was a SELECT INTO statement, store the result as a temp table
@@ -257,18 +212,17 @@ impl StatementExecutor {
     ///
     /// This is the core execution method - it takes a parsed/transformed AST
     /// and executes it directly without re-parsing.
-    fn execute_ast(
-        &self,
-        stmt: SelectStatement,
-        source_table: Arc<DataTable>,
-        context: &ExecutionContext,
-    ) -> Result<DataView> {
+    fn execute_ast(&self, stmt: SelectStatement, context: &ExecutionContext) -> Result<DataView> {
         // Create QueryEngine with case sensitivity setting
         let engine = QueryEngine::with_case_insensitive(self.config.case_insensitive);
 
-        // Execute the statement with temp table support
-        // This is the key method that does the actual work
-        engine.execute_statement_with_temp_tables(source_table, stmt, Some(&context.temp_tables))
+        // The engine looks each table up by name: CTEs, temp tables, the loaded
+        // file, DUAL.
+        engine.execute_statement_with_temp_tables(
+            context.source_table.clone(),
+            stmt,
+            Some(&context.temp_tables),
+        )
     }
 
     /// Get the current configuration
@@ -279,95 +233,6 @@ impl StatementExecutor {
     /// Update configuration
     pub fn set_config(&mut self, config: ExecutionConfig) {
         self.config = config;
-    }
-
-    /// Extract the base table from a SelectStatement
-    /// Recursively traverses derived tables and CTEs to find the underlying table
-    fn extract_base_table(stmt: &SelectStatement, context: &ExecutionContext) -> Arc<DataTable> {
-        // If the query has CTEs, we need to find the base table by looking into them
-        if !stmt.ctes.is_empty() {
-            // Find the ultimate base table by traversing CTEs
-            return Self::extract_base_table_from_ctes(stmt, context);
-        }
-
-        if let Some(ref from_source) = stmt.from_source {
-            Self::extract_base_table_from_source(from_source, context, stmt)
-        } else {
-            // Fallback to deprecated fields
-            #[allow(deprecated)]
-            if let Some(ref from_table) = stmt.from_table {
-                context.resolve_table(from_table)
-            } else {
-                Arc::new(DataTable::dual())
-            }
-        }
-    }
-
-    /// Extract base table when the statement has CTEs
-    fn extract_base_table_from_ctes(
-        stmt: &SelectStatement,
-        context: &ExecutionContext,
-    ) -> Arc<DataTable> {
-        use crate::sql::parser::ast::CTEType;
-
-        // Start from the main query's FROM and recursively find the base table
-        if let Some(ref from_source) = stmt.from_source {
-            match from_source {
-                crate::sql::parser::ast::TableSource::Table(table_name) => {
-                    // Check if this references a CTE
-                    for cte in &stmt.ctes {
-                        if &cte.name == table_name {
-                            // Found the CTE - extract from its query
-                            if let CTEType::Standard(cte_query) = &cte.cte_type {
-                                return Self::extract_base_table(cte_query, context);
-                            }
-                        }
-                    }
-                    // Not a CTE - resolve as regular table
-                    context.resolve_table(table_name)
-                }
-                crate::sql::parser::ast::TableSource::DerivedTable { query, .. } => {
-                    Self::extract_base_table(&**query, context)
-                }
-                crate::sql::parser::ast::TableSource::Pivot { source, .. } => {
-                    Self::extract_base_table_from_source(&**source, context, stmt)
-                }
-            }
-        } else {
-            Arc::new(DataTable::dual())
-        }
-    }
-
-    /// Extract base table from a TableSource
-    fn extract_base_table_from_source(
-        source: &crate::sql::parser::ast::TableSource,
-        context: &ExecutionContext,
-        stmt: &SelectStatement,
-    ) -> Arc<DataTable> {
-        match source {
-            crate::sql::parser::ast::TableSource::Table(table_name) => {
-                // Check if this is a CTE reference
-                for cte in &stmt.ctes {
-                    if &cte.name == table_name {
-                        // This is a CTE - extract from it
-                        use crate::sql::parser::ast::CTEType;
-                        if let CTEType::Standard(cte_query) = &cte.cte_type {
-                            return Self::extract_base_table(cte_query, context);
-                        }
-                    }
-                }
-                // Not a CTE - resolve as regular table
-                context.resolve_table(table_name)
-            }
-            crate::sql::parser::ast::TableSource::DerivedTable { query, .. } => {
-                // Recursively extract from nested derived table
-                Self::extract_base_table(&**query, context)
-            }
-            crate::sql::parser::ast::TableSource::Pivot { source, .. } => {
-                // Extract from PIVOT source
-                Self::extract_base_table_from_source(&**source, context, stmt)
-            }
-        }
     }
 }
 
@@ -380,7 +245,7 @@ impl Default for StatementExecutor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::data::datatable::{DataColumn, DataRow, DataType, DataValue};
+    use crate::data::datatable::{DataColumn, DataRow, DataTable, DataType, DataValue};
     use crate::sql::recursive_parser::Parser;
 
     fn create_test_table(name: &str, rows: usize) -> DataTable {

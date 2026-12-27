@@ -50,7 +50,7 @@ def test_lag_basic():
         temp_file = f.name
     
     try:
-        query = "SELECT id, value, LAG(value, 1) OVER (ORDER BY id) as prev_value FROM test"
+        query = "SELECT id, value, LAG(value, 1) OVER (ORDER BY id) as prev_value FROM data"
         results = run_query(temp_file, query)
         
         assert len(results) == 4
@@ -73,7 +73,7 @@ def test_lead_basic():
         temp_file = f.name
     
     try:
-        query = "SELECT id, value, LEAD(value, 1) OVER (ORDER BY id) as next_value FROM test"
+        query = "SELECT id, value, LEAD(value, 1) OVER (ORDER BY id) as next_value FROM data"
         results = run_query(temp_file, query)
         
         assert len(results) == 4
@@ -96,7 +96,7 @@ def test_row_number_basic():
         temp_file = f.name
     
     try:
-        query = "SELECT name, score, ROW_NUMBER() OVER (ORDER BY score DESC) as rank FROM test"
+        query = "SELECT name, score, ROW_NUMBER() OVER (ORDER BY score DESC) as rank FROM data"
         results = run_query(temp_file, query)
         
         assert len(results) == 4
@@ -130,7 +130,7 @@ def test_partition_by():
         query = """
         SELECT department, employee, salary,
                ROW_NUMBER() OVER (PARTITION BY department ORDER BY salary DESC) as dept_rank
-        FROM test
+        FROM data
         """
         results = run_query(temp_file, query)
         
@@ -168,7 +168,7 @@ def test_lag_with_partition():
         query = """
         SELECT category, month, sales,
                LAG(sales, 1) OVER (PARTITION BY category ORDER BY month) as prev_sales
-        FROM test
+        FROM data
         """
         results = run_query(temp_file, query)
         
@@ -204,7 +204,7 @@ def test_multiple_window_functions():
                LAG(value, 1) OVER (ORDER BY id) as prev_val,
                LEAD(value, 1) OVER (ORDER BY id) as next_val,
                ROW_NUMBER() OVER (ORDER BY value DESC) as rank
-        FROM test
+        FROM data
         """
         results = run_query(temp_file, query)
         
@@ -240,7 +240,7 @@ def test_first_last_value():
         SELECT group_id, sequence, value,
                FIRST_VALUE(value) OVER (PARTITION BY group_id ORDER BY sequence) as first_val,
                LAST_VALUE(value) OVER (PARTITION BY group_id ORDER BY sequence) as last_val
-        FROM test
+        FROM data
         """
         results = run_query(temp_file, query)
         
@@ -279,7 +279,7 @@ def test_lag_with_offset():
         query = """
         SELECT id, value,
                LAG(value, 2) OVER (ORDER BY id) as lag_2
-        FROM test
+        FROM data
         WHERE id <= 5
         """
         results = run_query(temp_file, query)
@@ -302,7 +302,7 @@ def test_complex_partitioning():
     query = """
     SELECT region, salesperson, month, sales_amount,
            ROW_NUMBER() OVER (PARTITION BY region, month ORDER BY sales_amount DESC) as rank
-    FROM test
+    FROM data
     """
     results = run_query(sales_data, query)
     
@@ -329,7 +329,7 @@ def test_where_with_window_function():
     query = """
     SELECT region, salesperson, month, sales_amount,
            ROW_NUMBER() OVER (PARTITION BY region ORDER BY sales_amount DESC) as rank
-    FROM test
+    FROM data
     """
     results = run_query(sales_data, query)
     

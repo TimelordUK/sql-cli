@@ -72,7 +72,7 @@ class TestBasicHaving:
     def test_having_with_count(self, sales_data):
         """Test HAVING with COUNT aggregate."""
         query = """SELECT salesperson, COUNT(*) as sale_count 
-                   FROM test 
+                   FROM data 
                    GROUP BY salesperson 
                    HAVING sale_count > 2
                    ORDER BY salesperson"""
@@ -91,7 +91,7 @@ class TestBasicHaving:
     def test_having_with_sum(self, sales_data):
         """Test HAVING with SUM aggregate."""
         query = """SELECT salesperson, SUM(revenue) as total_revenue 
-                   FROM test 
+                   FROM data 
                    GROUP BY salesperson 
                    HAVING total_revenue >= 2500
                    ORDER BY salesperson"""
@@ -110,7 +110,7 @@ class TestBasicHaving:
     def test_having_with_avg(self, sales_data):
         """Test HAVING with AVG aggregate."""
         query = """SELECT region, AVG(revenue) as avg_revenue 
-                   FROM test 
+                   FROM data 
                    GROUP BY region 
                    HAVING avg_revenue > 1000
                    ORDER BY region"""
@@ -126,7 +126,7 @@ class TestBasicHaving:
         query = """SELECT product, 
                           MIN(quantity) as min_qty, 
                           MAX(quantity) as max_qty 
-                   FROM test 
+                   FROM data 
                    GROUP BY product 
                    HAVING max_qty > 100
                    ORDER BY product"""
@@ -171,7 +171,7 @@ class TestComplexHaving:
         query = """SELECT user_id, 
                           COUNT(*) as transaction_count,
                           SUM(amount) as total_amount 
-                   FROM test 
+                   FROM data 
                    GROUP BY user_id 
                    HAVING transaction_count >= 4 AND total_amount > 300
                    ORDER BY user_id"""
@@ -193,7 +193,7 @@ class TestComplexHaving:
         query = """SELECT category, 
                           SUM(amount) as total,
                           SUM(fee) as total_fee
-                   FROM test 
+                   FROM data 
                    GROUP BY category 
                    HAVING total_fee > total * 0.04
                    ORDER BY category"""
@@ -207,7 +207,7 @@ class TestComplexHaving:
         """Test HAVING with various comparison operators."""
         # Test HAVING with >=
         query = """SELECT category, AVG(amount) as avg_amount 
-                   FROM test 
+                   FROM data 
                    GROUP BY category 
                    HAVING avg_amount >= 100
                    ORDER BY category"""
@@ -223,7 +223,7 @@ class TestComplexHaving:
         """Test HAVING with simple comparison."""
         # Test with a simple < comparison instead of BETWEEN
         query = """SELECT user_id, SUM(amount) as total 
-                   FROM test 
+                   FROM data 
                    GROUP BY user_id 
                    HAVING total < 200
                    ORDER BY user_id"""
@@ -266,7 +266,7 @@ class TestHavingWithWhere:
         query = """SELECT customer, 
                           COUNT(*) as order_count,
                           SUM(amount) as total 
-                   FROM test 
+                   FROM data 
                    WHERE status = 'completed'
                    GROUP BY customer 
                    HAVING order_count >= 2
@@ -289,7 +289,7 @@ class TestHavingWithWhere:
         """Test HAVING on aggregates of filtered data."""
         query = """SELECT customer, 
                           AVG(amount - discount) as avg_net 
-                   FROM test 
+                   FROM data 
                    WHERE status = 'completed'
                    GROUP BY customer 
                    HAVING avg_net > 80
@@ -328,7 +328,7 @@ class TestHavingEdgeCases:
     def test_having_filters_all_groups(self, simple_data):
         """Test HAVING that filters out all groups."""
         query = """SELECT group_col, SUM(value) as total 
-                   FROM test 
+                   FROM data 
                    GROUP BY group_col 
                    HAVING total > 1000"""
         results = run_sql_query(simple_data, query)
@@ -339,7 +339,7 @@ class TestHavingEdgeCases:
     def test_having_with_single_group(self, simple_data):
         """Test HAVING with only one qualifying group."""
         query = """SELECT group_col, COUNT(*) as count 
-                   FROM test 
+                   FROM data 
                    GROUP BY group_col 
                    HAVING count = 1"""
         results = run_sql_query(simple_data, query)
@@ -356,7 +356,7 @@ class TestHavingEdgeCases:
         # This test documents current behavior - using COUNT(*) directly in HAVING
         # may not work, needs to use alias
         query = """SELECT group_col, COUNT(*) as cnt 
-                   FROM test 
+                   FROM data 
                    GROUP BY group_col 
                    HAVING cnt > 1"""
         results = run_sql_query(simple_data, query)

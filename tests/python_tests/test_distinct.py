@@ -57,14 +57,14 @@ def test_distinct_single_column():
     test_file = create_test_file()
     try:
         # Test distinct categories
-        query = "SELECT DISTINCT category FROM test ORDER BY category"
+        query = "SELECT DISTINCT category FROM data ORDER BY category"
         result = run_query(query, test_file)
         
         categories = [row['category'] for row in result]
         assert categories == ['A', 'B', 'C', 'D'], f"Expected ['A', 'B', 'C', 'D'], got {categories}"
         
         # Test distinct values
-        query = "SELECT DISTINCT value FROM test ORDER BY value"
+        query = "SELECT DISTINCT value FROM data ORDER BY value"
         result = run_query(query, test_file)
         
         values = [int(row['value']) for row in result]
@@ -78,7 +78,7 @@ def test_distinct_multiple_columns():
     """Test DISTINCT on multiple columns"""
     test_file = create_test_file()
     try:
-        query = "SELECT DISTINCT category, value FROM test ORDER BY category, value"
+        query = "SELECT DISTINCT category, value FROM data ORDER BY category, value"
         result = run_query(query, test_file)
         
         expected = [
@@ -99,7 +99,7 @@ def test_distinct_with_status():
     """Test DISTINCT with additional filtering dimension"""
     test_file = create_test_file()
     try:
-        query = "SELECT DISTINCT category, status FROM test ORDER BY category, status"
+        query = "SELECT DISTINCT category, status FROM data ORDER BY category, status"
         result = run_query(query, test_file)
         
         # Should have combinations of category and status
@@ -122,13 +122,13 @@ def test_distinct_all_columns():
     test_file = create_test_file()
     try:
         # First, count all rows
-        query = "SELECT COUNT(*) AS total FROM test"
+        query = "SELECT COUNT(*) AS total FROM data"
         result = run_query(query, test_file)
         total = int(result[0]['total'])
         assert total == 10, f"Expected 10 total rows, got {total}"
         
         # With DISTINCT *, should still get 10 rows (all unique due to id)
-        query = "SELECT DISTINCT * FROM test"
+        query = "SELECT DISTINCT * FROM data"
         result = run_query(query, test_file)
         assert len(result) == 10, f"Expected 10 distinct rows, got {len(result)}"
         
@@ -140,13 +140,13 @@ def test_distinct_with_where():
     """Test DISTINCT with WHERE clause"""
     test_file = create_test_file()
     try:
-        query = "SELECT DISTINCT category FROM test WHERE status = 'active' ORDER BY category"
+        query = "SELECT DISTINCT category FROM data WHERE status = 'active' ORDER BY category"
         result = run_query(query, test_file)
         
         categories = [row['category'] for row in result]
         assert categories == ['A', 'B', 'C', 'D'], f"Expected all categories for active status"
         
-        query = "SELECT DISTINCT category FROM test WHERE value = 100 ORDER BY category"
+        query = "SELECT DISTINCT category FROM data WHERE value = 100 ORDER BY category"
         result = run_query(query, test_file)
         
         categories = [row['category'] for row in result]
@@ -180,7 +180,7 @@ def test_distinct_with_cte():
     try:
         query = """
         WITH unique_categories AS (
-            SELECT DISTINCT category FROM test
+            SELECT DISTINCT category FROM data
         )
         SELECT COUNT(*) AS category_count FROM unique_categories
         """
@@ -197,7 +197,7 @@ def test_distinct_with_limit():
     """Test DISTINCT with LIMIT"""
     test_file = create_test_file()
     try:
-        query = "SELECT DISTINCT category FROM test ORDER BY category LIMIT 2"
+        query = "SELECT DISTINCT category FROM data ORDER BY category LIMIT 2"
         result = run_query(query, test_file)
         
         categories = [row['category'] for row in result]
@@ -213,7 +213,7 @@ def test_distinct_count():
     try:
         # Count distinct categories using subquery
         query = """
-        WITH dist AS (SELECT DISTINCT category FROM test)
+        WITH dist AS (SELECT DISTINCT category FROM data)
         SELECT COUNT(*) AS distinct_count FROM dist
         """
         result = run_query(query, test_file)
@@ -223,7 +223,7 @@ def test_distinct_count():
         
         # Count distinct values
         query = """
-        WITH dist AS (SELECT DISTINCT value FROM test)
+        WITH dist AS (SELECT DISTINCT value FROM data)
         SELECT COUNT(*) AS distinct_count FROM dist
         """
         result = run_query(query, test_file)
@@ -256,7 +256,7 @@ def test_distinct_with_null_values():
         test_file = f.name
     
     try:
-        query = "SELECT DISTINCT category FROM test ORDER BY category"
+        query = "SELECT DISTINCT category FROM data ORDER BY category"
         result = run_query(query, test_file)
         
         categories = [row['category'] for row in result]
@@ -286,7 +286,7 @@ def test_distinct_case_sensitivity():
         test_file = f.name
     
     try:
-        query = "SELECT DISTINCT name FROM test ORDER BY name"
+        query = "SELECT DISTINCT name FROM data ORDER BY name"
         result = run_query(query, test_file)
         
         # Should treat different cases as distinct

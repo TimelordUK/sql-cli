@@ -140,6 +140,9 @@ scripts/demo_colors.sh 7
 ![Description](docs/images/screenshot-20251025-125247.png)
 
 ```bash
+# The file is a table: call it by its name without the extension, or `data`
+sql-cli trades.csv -q "SELECT * FROM trades"
+
 # Run a query and get CSV output
 sql-cli data.csv -q "SELECT * FROM data WHERE price > 100"
 

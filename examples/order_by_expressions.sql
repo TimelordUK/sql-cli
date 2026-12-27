@@ -15,7 +15,7 @@
 SELECT
     region,
     SUM(sales_amount) AS total
-FROM sales
+FROM sales_data
 GROUP BY region
 ORDER BY SUM(sales_amount) DESC;
 GO
@@ -25,7 +25,7 @@ GO
 SELECT
     region,
     COUNT(*) AS count
-FROM sales
+FROM sales_data
 GROUP BY region
 ORDER BY COUNT(*) DESC;
 GO
@@ -36,7 +36,7 @@ SELECT
     region,
     SUM(sales_amount) AS total_sales,
     AVG(sales_amount) AS avg_sales
-FROM sales
+FROM sales_data
 GROUP BY region
 ORDER BY SUM(sales_amount) DESC, AVG(sales_amount) ASC;
 GO
@@ -46,7 +46,7 @@ SELECT
     region,
     product,
     SUM(sales_amount) AS total
-FROM sales
+FROM sales_data
 GROUP BY region, product
 ORDER BY region ASC, SUM(sales_amount) DESC;
 GO
@@ -56,7 +56,7 @@ SELECT
     region,
     MIN(sales_amount) AS min_sale,
     MAX(sales_amount) AS max_sale
-FROM sales
+FROM sales_data
 GROUP BY region
 ORDER BY MAX(sales_amount) DESC, MIN(sales_amount) ASC;
 GO
@@ -66,7 +66,7 @@ GO
 SELECT
     region,
     COUNT(*)
-FROM sales
+FROM sales_data
 GROUP BY region
 ORDER BY COUNT(*) DESC;
 GO
@@ -75,7 +75,7 @@ GO
 SELECT
     product,
     AVG(sales_amount) AS average_price
-FROM sales
+FROM sales_data
 GROUP BY product
 ORDER BY AVG(sales_amount) DESC;
 GO
@@ -106,7 +106,7 @@ SELECT
     COUNT(*) AS num_sales,
     SUM(sales_amount) AS total,
     AVG(sales_amount) AS average
-FROM sales
+FROM sales_data
 GROUP BY region
 ORDER BY SUM(sales_amount) DESC, COUNT(*) DESC;
 GO
