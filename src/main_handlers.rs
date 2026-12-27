@@ -97,8 +97,8 @@ pub fn handle_format_flags(args: &[String]) -> Option<io::Result<()>> {
         return None;
     }
 
-    use sql_cli::sql::parser::ast_formatter::format_select_with_config;
-    use sql_cli::sql::recursive_parser::{FormatConfig, Parser, ParserMode};
+    use sql_cli::sql::parser::ast_formatter::format_checked;
+    use sql_cli::sql::recursive_parser::{FormatConfig, ParserMode};
     use std::io::Read;
 
     // Check if query is provided via stdin or file
@@ -158,10 +158,8 @@ pub fn handle_format_flags(args: &[String]) -> Option<io::Result<()>> {
         ParserMode::Standard
     };
 
-    let mut parser = Parser::with_mode(&query.trim(), parser_mode);
-    match parser.parse() {
-        Ok(stmt) => {
-            let formatted = format_select_with_config(&stmt, &config);
+    match format_checked(query.trim(), parser_mode, &config) {
+        Ok(formatted) => {
             println!("{}", formatted);
             Some(Ok(()))
         }

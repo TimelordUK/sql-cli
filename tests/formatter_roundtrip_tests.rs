@@ -12,8 +12,9 @@
 
 use sql_cli::analysis::extract_cte;
 use sql_cli::sql::parser::ast::SelectStatement;
-use sql_cli::sql::parser::ast_formatter::format_select_with_config;
-use sql_cli::sql::parser::lexer::{Lexer, LexerMode, Token};
+use sql_cli::sql::parser::ast_formatter::{
+    comment_texts, format_checked, format_select_with_config, same_query,
+};
 use sql_cli::sql::recursive_parser::{FormatConfig, Parser, ParserMode};
 use sql_cli::sql::script_parser::ScriptParser;
 use std::collections::BTreeMap;
@@ -49,26 +50,12 @@ fn format(stmt: &SelectStatement, config: &FormatConfig) -> String {
     format_select_with_config(stmt, config)
 }
 
-/// The AST as text. Generator names are case-insensitive and the formatter
-/// uppercases them, so that difference is not a change.
-fn shape<T: std::fmt::Debug>(ast: &T) -> String {
-    let text = format!("{ast:?}");
-    let marker = "Generator { name: \"";
-    let mut parts = text.split(marker);
-    let mut out = parts.next().unwrap_or_default().to_string();
-    for part in parts {
-        let (name, rest) = part.split_once('"').unwrap_or((part, ""));
-        out.push_str(&format!("{marker}{}\"{rest}", name.to_uppercase()));
-    }
-    out
-}
-
 fn check(sql: &str, config: &FormatConfig) -> Result<(&'static str, String), String> {
     let before = parse(sql)?;
     let text = format(&before, config);
     let outcome = match parse(&text) {
         Err(_) => "broken",
-        Ok(after) if shape(&before) != shape(&after) => "changed",
+        Ok(after) if !same_query(&before, &after) => "changed",
         Ok(after) if format(&after, config) != text => "unstable",
         Ok(_) => "keeps",
     };
@@ -85,8 +72,8 @@ const CONSTRUCTS: &[(Expect, &str)] = &[
     (Keeps, "SELECT a + 1 AS n FROM t"),
     (Broken("F10"), "SELECT a AS \"Total Sales\" FROM t"),
     (Broken("F10"), "SELECT a + 1 AS \"Total Sales\" FROM t"),
-    (Changed("F8"), "SELECT x.* FROM t x"),
-    (Changed("F8"), "SELECT x.*, y.b FROM t x JOIN u y ON x.id = y.id"),
+    (Keeps, "SELECT x.* FROM t x"),
+    (Keeps, "SELECT x.*, y.b FROM t x JOIN u y ON x.id = y.id"),
     (Keeps, "SELECT * EXCLUDE (a, b) FROM t"),
     (Broken("F10"), "SELECT * EXCLUDE (\"Customer Id\") FROM t"),
     (Keeps, "SELECT COUNT(*) FROM t"),
@@ -95,8 +82,8 @@ const CONSTRUCTS: &[(Expect, &str)] = &[
     (Keeps, "SELECT a, b, c, d, e, f, g FROM t"),
     (Broken("F11"), "SELECT UNNEST(a, '|') AS x FROM t"),
     (Keeps, "SELECT \"Customer Id\" FROM t"),
-    (Changed("F5"), "SELECT x.\"Customer Id\" FROM t x"),
-    (Changed("F5"), "SELECT x.a FROM t x"),
+    (Keeps, "SELECT x.\"Customer Id\" FROM t x"),
+    (Keeps, "SELECT x.a FROM t x"),
     (Keeps, "SELECT * FROM t WHERE s = 'plain'"),
     (Broken("F10"), "SELECT * FROM t WHERE s = 'it''s'"),
     (Keeps, "SELECT * FROM t WHERE s = 'say \"hi\"'"),
@@ -105,8 +92,8 @@ const CONSTRUCTS: &[(Expect, &str)] = &[
     (Keeps, "SELECT * FROM t WHERE n = -5"),
     (Keeps, "SELECT * FROM t WHERE n = 1.5e3"),
     (Keeps, "SELECT * FROM t WHERE b = true AND c = NULL"),
-    (Changed("F5"), "SELECT * FROM t x"),
-    (Changed("F5"), "SELECT * FROM t AS x"),
+    (Keeps, "SELECT * FROM t x"),
+    (Keeps, "SELECT * FROM t AS x"),
     (Changed("F10"), "SELECT * FROM \"my table\""),
     (Keeps, "SELECT * FROM #tmp"),
     (Keeps, "SELECT * FROM (SELECT a FROM t) d"),
@@ -123,29 +110,40 @@ const CONSTRUCTS: &[(Expect, &str)] = &[
     (Keeps, "SELECT * FROM t RIGHT JOIN u ON t.id = u.id"),
     (Keeps, "SELECT * FROM t FULL OUTER JOIN u ON t.id = u.id"),
     (Keeps, "SELECT * FROM t CROSS JOIN u"),
-    (Changed("F5"), "SELECT * FROM t x JOIN u y ON x.id = y.id"),
-    (Changed("F5"), "SELECT * FROM t x JOIN u y ON x.id = y.id AND x.n >= y.n"),
-    (Changed("F5"), "SELECT * FROM t x JOIN u y ON x.id = y.id JOIN v z ON z.id = y.id"),
+    (Keeps, "SELECT * FROM t x JOIN u y ON x.id = y.id"),
+    (Keeps, "SELECT * FROM t x JOIN u y ON x.id = y.id AND x.n >= y.n"),
+    (Keeps, "SELECT * FROM t x JOIN u y ON x.id = y.id JOIN v z ON z.id = y.id"),
     (Broken("F11"), "SELECT * FROM t x JOIN (SELECT id FROM u) y ON x.id = y.id"),
-    (Changed("F5"), "SELECT * FROM t x JOIN u y ON LOWER(x.a) = TRIM(y.a)"),
-    (Changed("F5"), "SELECT * FROM t x JOIN u y ON x.\"my id\" = y.\"my id\""),
-    (Changed("F4"), "SELECT * FROM t WHERE (a = 1 OR b = 2) AND c = 3"),
-    (Changed("F4"), "SELECT * FROM t WHERE a = 1 AND (b = 2 OR c = 3)"),
+    (Keeps, "SELECT * FROM t x JOIN u y ON LOWER(x.a) = TRIM(y.a)"),
+    (Keeps, "SELECT * FROM t x JOIN u y ON x.\"my id\" = y.\"my id\""),
+    (Keeps, "SELECT * FROM t WHERE (a = 1 OR b = 2) AND c = 3"),
+    (Keeps, "SELECT * FROM t WHERE a = 1 AND (b = 2 OR c = 3)"),
     (Keeps, "SELECT * FROM t WHERE a = 1 OR b = 2 AND c = 3"),
-    (Changed("F4"), "SELECT * FROM t WHERE NOT (a = 1 OR b = 2)"),
-    (Changed("F4"), "SELECT * FROM t WHERE NOT (a = 1 AND b = 2)"),
+    (Keeps, "SELECT * FROM t WHERE NOT (a = 1 OR b = 2)"),
+    (Keeps, "SELECT * FROM t WHERE NOT (a = 1 AND b = 2)"),
     (Keeps, "SELECT * FROM t WHERE NOT a = 1"),
-    (Changed("F4"), "SELECT (a + b) * c AS n FROM t"),
+    (Keeps, "SELECT (a + b) * c AS n FROM t"),
     (Keeps, "SELECT a + b * c AS n FROM t"),
-    (Changed("F4"), "SELECT a - (b - c) AS n FROM t"),
+    (Keeps, "SELECT a - (b - c) AS n FROM t"),
     (Keeps, "SELECT a - b - c AS n FROM t"),
-    (Changed("F4"), "SELECT a / (b * c) AS n FROM t"),
-    (Changed("F4"), "SELECT -(a + b) AS n FROM t"),
-    (Broken("F4"), "SELECT (a > b) = c AS n FROM t"),
+    (Keeps, "SELECT a / (b * c) AS n FROM t"),
+    (Keeps, "SELECT -(a + b) AS n FROM t"),
+    (Keeps, "SELECT (a > b) = c AS n FROM t"),
     (Keeps, "SELECT * FROM t WHERE (a + b) BETWEEN 1 AND 2"),
     (Keeps, "SELECT * FROM t WHERE (a + b) IN (1, 2)"),
-    (Changed("F4"), "SELECT * FROM t WHERE (a OR b) IS NULL"),
-    (Changed("F4"), "SELECT (a + b).ToString() AS s FROM t"),
+    (Keeps, "SELECT * FROM t WHERE (a OR b) IS NULL"),
+    (Keeps, "SELECT (a + b).ToString() AS s FROM t"),
+    (Keeps, "SELECT (a > 1 AND b > 1) AS f FROM t"),
+    (Keeps, "SELECT * FROM t WHERE a = (b = c)"),
+    (Keeps, "SELECT * FROM t WHERE (NOT a) = b"),
+    (Keeps, "SELECT * FROM t WHERE NOT (NOT a = 1)"),
+    (Keeps, "SELECT * FROM t WHERE a = 1 AND (b = 2 AND c = 3)"),
+    (Keeps, "SELECT * FROM t WHERE a.Trim() = 'x' AND (a = 'y' OR b IN (1, 2))"),
+    (Keeps, "SELECT (a - b) % (c + 1) AS n FROM t"),
+    (Keeps, "SELECT * FROM t x JOIN u y ON x.id * (x.n + 1) = y.id"),
+    (Keeps, "SELECT * FROM t x PIVOT (MAX(a) FOR b IN ('x', 'y')) AS p WHERE x > 1"),
+    (Keeps, "SELECT a FROM t WHERE a > 1 ORDER BY a LIMIT 1 UNION SELECT a FROM u EXCEPT SELECT a FROM v"),
+    (Keeps, "WITH WEB w AS (URL 'http://h/a' FORMAT CSV DELIMITER '''') SELECT * FROM w"),
     (Keeps, "SELECT * FROM t WHERE a <> 1"),
     (Keeps, "SELECT * FROM t WHERE a != 1"),
     (Keeps, "SELECT a % 2 AS n FROM t"),
@@ -170,7 +168,7 @@ const CONSTRUCTS: &[(Expect, &str)] = &[
     (Changed("F11"), "SELECT * FROM t WHERE d > DateTime()"),
     (Keeps, "SELECT * FROM t WHERE a.Contains('x')"),
     (Keeps, "SELECT * FROM t WHERE a.Trim().StartsWith('x')"),
-    (Changed("F5"), "SELECT * FROM t x WHERE x.a.Contains('b')"),
+    (Keeps, "SELECT * FROM t x WHERE x.a.Contains('b')"),
     (Broken("F10"), "SELECT * FROM t WHERE \"my col\".Contains('x')"),
     (Keeps, "SELECT a.Length() AS n FROM t"),
     (Keeps, "SELECT CASE WHEN a > 1 THEN 'x' ELSE 'y' END AS c FROM t"),
@@ -182,7 +180,7 @@ const CONSTRUCTS: &[(Expect, &str)] = &[
     (Keeps, "SELECT ROW_NUMBER() OVER (ORDER BY a) AS n FROM t"),
     (Keeps, "SELECT ROW_NUMBER() OVER (PARTITION BY a, b ORDER BY c DESC) AS n FROM t"),
     (Broken("F10"), "SELECT ROW_NUMBER() OVER (PARTITION BY \"my col\" ORDER BY c) AS n FROM t"),
-    (Changed("F5"), "SELECT ROW_NUMBER() OVER (PARTITION BY x.a ORDER BY c) AS n FROM t x"),
+    (Keeps, "SELECT ROW_NUMBER() OVER (PARTITION BY x.a ORDER BY c) AS n FROM t x"),
     (Keeps, "SELECT SUM(a) OVER (ORDER BY b ROWS BETWEEN 2 PRECEDING AND CURRENT ROW) AS n FROM t"),
     (Keeps, "SELECT SUM(a) OVER (ORDER BY b ROWS UNBOUNDED PRECEDING) AS n FROM t"),
     (Keeps, "SELECT SUM(a) OVER (ORDER BY b RANGE BETWEEN UNBOUNDED PRECEDING AND 1 FOLLOWING) AS n FROM t"),
@@ -191,21 +189,21 @@ const CONSTRUCTS: &[(Expect, &str)] = &[
     (Keeps, "SELECT a, COUNT(*) AS n FROM t GROUP BY a"),
     (Keeps, "SELECT a FROM t GROUP BY a, LOWER(b)"),
     (Keeps, "SELECT a, COUNT(*) AS n FROM t GROUP BY a HAVING COUNT(*) > 1"),
-    (Changed("F4"), "SELECT a, COUNT(*) AS n FROM t GROUP BY a HAVING (COUNT(*) > 1 OR a = 2) AND a < 9"),
-    (Changed("F6"), "SELECT a, ROW_NUMBER() OVER (ORDER BY a) AS n FROM t QUALIFY n = 1"),
+    (Keeps, "SELECT a, COUNT(*) AS n FROM t GROUP BY a HAVING (COUNT(*) > 1 OR a = 2) AND a < 9"),
+    (Keeps, "SELECT a, ROW_NUMBER() OVER (ORDER BY a) AS n FROM t QUALIFY n = 1"),
     (Keeps, "SELECT * FROM t ORDER BY a"),
     (Keeps, "SELECT * FROM t ORDER BY a DESC, b ASC"),
     (Keeps, "SELECT * FROM t ORDER BY a NULLS FIRST"),
     (Keeps, "SELECT * FROM t ORDER BY a DESC NULLS LAST"),
     (Keeps, "SELECT * FROM t ORDER BY 1"),
-    (Changed("F4"), "SELECT * FROM t ORDER BY (a + b) * 2"),
+    (Keeps, "SELECT * FROM t ORDER BY (a + b) * 2"),
     (Keeps, "SELECT * FROM t LIMIT 10 OFFSET 5"),
-    (Changed("F3"), "SELECT a FROM t UNION SELECT a FROM u"),
-    (Changed("F3"), "SELECT a FROM t UNION ALL SELECT a FROM u"),
-    (Changed("F3"), "SELECT a FROM t INTERSECT SELECT a FROM u"),
-    (Changed("F3"), "SELECT a FROM t EXCEPT SELECT a FROM u"),
-    (Changed("F3"), "SELECT a FROM t UNION SELECT a FROM u UNION ALL SELECT a FROM v"),
-    (Changed("F3"), "SELECT a FROM (SELECT a FROM t UNION ALL SELECT a FROM u) d"),
+    (Keeps, "SELECT a FROM t UNION SELECT a FROM u"),
+    (Keeps, "SELECT a FROM t UNION ALL SELECT a FROM u"),
+    (Keeps, "SELECT a FROM t INTERSECT SELECT a FROM u"),
+    (Keeps, "SELECT a FROM t EXCEPT SELECT a FROM u"),
+    (Keeps, "SELECT a FROM t UNION SELECT a FROM u UNION ALL SELECT a FROM v"),
+    (Keeps, "SELECT a FROM (SELECT a FROM t UNION ALL SELECT a FROM u) d"),
     (Keeps, "SELECT * FROM t WHERE a = (SELECT MAX(a) FROM t)"),
     (Keeps, "SELECT * FROM t WHERE a IN (SELECT a FROM u WHERE b = 1)"),
     (Keeps, "SELECT * FROM t WHERE a NOT IN (SELECT a FROM u)"),
@@ -218,34 +216,34 @@ const CONSTRUCTS: &[(Expect, &str)] = &[
     (Keeps, "WITH c AS (SELECT a FROM t) SELECT * FROM c"),
     (Keeps, "WITH c AS (SELECT a FROM t), d AS (SELECT a FROM c) SELECT * FROM d"),
     (Keeps, "WITH c(x, y) AS (SELECT a, b FROM t) SELECT * FROM c"),
-    (Changed("F5"), "WITH c AS (SELECT a FROM t) SELECT * FROM c x JOIN c y ON x.a = y.a"),
-    (Changed("F3"), "WITH c AS (SELECT a FROM t UNION ALL SELECT a FROM u) SELECT * FROM c"),
+    (Keeps, "WITH c AS (SELECT a FROM t) SELECT * FROM c x JOIN c y ON x.a = y.a"),
+    (Keeps, "WITH c AS (SELECT a FROM t UNION ALL SELECT a FROM u) SELECT * FROM c"),
     (Keeps, "WITH c AS (SELECT a FROM t) SELECT a INTO #tmp FROM c"),
     (Keeps, "WITH WEB w AS (URL 'http://h/a.csv') SELECT * FROM w"),
     (Keeps, "WITH WEB w AS (URL 'http://h/a' FORMAT JSON) SELECT * FROM w"),
     (Keeps, "WITH WEB w AS (URL 'http://h/a' METHOD POST BODY 'x=1') SELECT * FROM w"),
-    (Changed("F12"), "WITH WEB w AS (URL 'http://h/a' METHOD POST BODY '{\"a\": 1}') SELECT * FROM w"),
-    (Changed("F12"), "WITH WEB w AS (URL 'http://h/a' METHOD POST BODY $JSON${\"a\": [1, 2]}$JSON$) SELECT * FROM w"),
-    (Changed("F12"), "WITH WEB w AS (URL 'http://h/a' METHOD POST BODY $JSON${\"b\": 1, \"a\": 2}$JSON$) SELECT * FROM w"),
+    (Keeps, "WITH WEB w AS (URL 'http://h/a' METHOD POST BODY '{\"a\": 1}') SELECT * FROM w"),
+    (Keeps, "WITH WEB w AS (URL 'http://h/a' METHOD POST BODY $JSON${\"a\": [1, 2]}$JSON$) SELECT * FROM w"),
+    (Keeps, "WITH WEB w AS (URL 'http://h/a' METHOD POST BODY $JSON${\"b\": 1, \"a\": 2}$JSON$) SELECT * FROM w"),
     (Keeps, "WITH WEB w AS (URL 'http://h/a' METHOD POST BODY $JSON${\"n\": ${COUNT}}$JSON$) SELECT * FROM w"),
     (Broken("F10"), "WITH WEB w AS (URL 'http://h/a' METHOD POST BODY 'it''s') SELECT * FROM w"),
     (Keeps, "WITH WEB w AS (URL 'http://h/a' FORMAT JSON JSON_PATH 'Result') SELECT * FROM w"),
     (Keeps, "WITH WEB w AS (URL 'http://h/a' CACHE 300) SELECT * FROM w"),
-    (Changed("F9"), "WITH WEB w AS (URL 'http://h/a' FORMAT CSV DELIMITER ';') SELECT * FROM w"),
-    (Changed("F9"), "WITH WEB w AS (URL 'http://h/a' FORMAT CSV DELIMITER '\\t') SELECT * FROM w"),
+    (Keeps, "WITH WEB w AS (URL 'http://h/a' FORMAT CSV DELIMITER ';') SELECT * FROM w"),
+    (Keeps, "WITH WEB w AS (URL 'http://h/a' FORMAT CSV DELIMITER '\\t') SELECT * FROM w"),
     (Keeps, "WITH WEB w AS (URL 'http://h/a' HEADERS ('Accept': 'x', 'Auth': 'Bearer y')) SELECT * FROM w"),
     (Keeps, "WITH WEB w AS (URL 'http://h/a' HEADERS (Authorization: 'x')) SELECT * FROM w"),
     (Keeps, "WITH WEB w AS (URL 'http://h/a' FORM_FILE 'f' 'a.csv' FORM_FIELD 'k' 'v') SELECT * FROM w"),
-    (Changed("F12"), "WITH WEB w AS (URL 'http://h/a' FORM_FIELD 'k' $JSON${\"a\": 1}$JSON$) SELECT * FROM w"),
+    (Keeps, "WITH WEB w AS (URL 'http://h/a' FORM_FIELD 'k' $JSON${\"a\": 1}$JSON$) SELECT * FROM w"),
     (Keeps, "WITH WEB w AS (URL 'http://h/a'), c AS (SELECT a FROM w) SELECT * FROM c"),
     (Keeps, "WITH c AS (SELECT a FROM t), WEB w AS (URL 'http://h/a') SELECT * FROM w"),
     (Keeps, "WITH WEB w AS (URL 'http://h/a'), WEB v AS (URL 'http://h/b') SELECT * FROM w"),
     (Keeps, "WITH f AS (FILE PATH './d') SELECT * FROM f"),
     (Keeps, "WITH f AS (FILE PATH './d' RECURSIVE GLOB '*.csv' MAX_DEPTH 2 MAX_FILES 10) SELECT * FROM f"),
     (Keeps, "WITH f AS (FILE PATH './d' FOLLOW_LINKS INCLUDE_HIDDEN) SELECT * FROM f"),
-    (Changed("F7"), "SELECT * FROM t PIVOT (MAX(a) FOR b IN ('x', 'y'))"),
-    (Changed("F7"), "SELECT * FROM t PIVOT (MAX(a) FOR b IN ('x', 'y')) AS p"),
-    (Changed("F7"), "SELECT * FROM (SELECT a, b FROM t) AS s PIVOT (MAX(a) FOR b IN ('x', 'y')) AS p"),
+    (Keeps, "SELECT * FROM t PIVOT (MAX(a) FOR b IN ('x', 'y'))"),
+    (Keeps, "SELECT * FROM t PIVOT (MAX(a) FOR b IN ('x', 'y')) AS p"),
+    (Keeps, "SELECT * FROM (SELECT a, b FROM t) AS s PIVOT (MAX(a) FOR b IN ('x', 'y')) AS p"),
 ];
 
 #[test]
@@ -271,6 +269,25 @@ fn constructs_match_their_pins() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// `-F` checks its own output. Every failure pinned above must be refused, and
+/// nothing else. With `--preserve-comments` only the second half holds: that
+/// lexer reads some words differently (`DateTime()` becomes a plain function
+/// call), so a pinned failure may format correctly there.
+#[test]
+fn a_query_the_formatter_would_change_is_refused() {
+    for mode in [ParserMode::Standard, ParserMode::PreserveComments] {
+        for (expect, sql) in CONSTRUCTS {
+            let result = format_checked(sql, mode, &FormatConfig::default());
+            if mode == ParserMode::Standard || *expect == Keeps {
+                assert_eq!(result.is_ok(), *expect == Keeps, "{sql}\n{result:?}");
+            }
+        }
+    }
+    let two = "SELECT a FROM t -- one\n-- two";
+    let result = format_checked(two, ParserMode::PreserveComments, &FormatConfig::default());
+    assert!(result.unwrap_err().contains("loses a comment"));
 }
 
 /// `--extract-cte` has its own writer, separate from the formatter. The CTE it
@@ -314,7 +331,7 @@ fn extracted_ctes_match_their_pins() {
         let text = extract_cte(&before, "c").expect("CTE c exists");
         let outcome = match parse(&text) {
             Err(_) => "broken",
-            Ok(after) if shape(&after.ctes) == shape(&before.ctes) => "keeps",
+            Ok(after) if format!("{:?}", after.ctes) == format!("{:?}", before.ctes) => "keeps",
             Ok(_) => "changed",
         };
         if outcome != expect.outcome() {
@@ -349,18 +366,6 @@ const COMMENTS: &[(bool, &str)] = &[
     (false, "SELECT CASE WHEN a = 1 THEN 'x' -- c\n ELSE 'y' END AS k FROM t"),
 ];
 
-fn comments(sql: &str) -> Vec<String> {
-    let mut found = Vec::new();
-    let mut lexer = Lexer::with_mode(sql, LexerMode::PreserveComments);
-    loop {
-        match lexer.next_token_with_comments() {
-            Token::Eof => return found,
-            Token::LineComment(c) | Token::BlockComment(c) => found.push(c.trim().to_string()),
-            _ => {}
-        }
-    }
-}
-
 #[test]
 fn comment_positions_match_their_pins() {
     let mut wrong = Vec::new();
@@ -368,7 +373,9 @@ fn comment_positions_match_their_pins() {
         let text = Parser::with_mode(sql, ParserMode::PreserveComments)
             .parse()
             .map(|stmt| format(&stmt, &FormatConfig::default()));
-        let survives = text.as_ref().is_ok_and(|t| comments(t) == comments(sql));
+        let survives = text
+            .as_ref()
+            .is_ok_and(|t| comment_texts(t) == comment_texts(sql));
         // Losing a comment silently is worse than refusing, so never pin it.
         if survives != *kept || (text.is_ok() && !survives) {
             wrong.push(format!("expected kept={kept}: {sql}\n{text:?}\n"));

@@ -5,6 +5,8 @@
 //! features like CTEs, subqueries, and expressions correctly.
 
 use crate::sql::parser::ast::*;
+use crate::sql::parser::lexer::{Lexer, LexerMode, Token};
+use crate::sql::recursive_parser::{Parser, ParserMode};
 use std::fmt::Write;
 
 /// Configuration for SQL formatting
@@ -47,6 +49,110 @@ pub fn format_expression(expr: &SqlExpression) -> String {
     let config = FormatConfig::default();
     let formatter = AstFormatter::new(&config);
     formatter.format_expression(expr)
+}
+
+/// Format `query`, then parse the result and compare it with the original.
+/// A formatter that changes a query is worse than one that refuses it, so any
+/// difference is an error.
+pub fn format_checked(
+    query: &str,
+    mode: ParserMode,
+    config: &FormatConfig,
+) -> Result<String, String> {
+    let formatted = format_select_with_config(&Parser::with_mode(query, mode).parse()?, config);
+
+    const NOT_FORMATTED: &str = "Not formatted, because the formatter does not support this query";
+    let before = Parser::new(query).parse()?;
+    let after = Parser::new(&formatted)
+        .parse()
+        .map_err(|e| format!("{NOT_FORMATTED}: its output does not parse ({e})"))?;
+    if !same_query(&before, &after) {
+        return Err(format!("{NOT_FORMATTED}: its output is a different query"));
+    }
+    if mode == ParserMode::PreserveComments && comment_texts(query) != comment_texts(&formatted) {
+        return Err(format!("{NOT_FORMATTED}: its output loses a comment"));
+    }
+    Ok(formatted)
+}
+
+/// Whether two statements are the same query. Three differences are the
+/// formatter's style and not a change: comments, the case of a generator's
+/// name, and the layout of a JSON request body.
+pub fn same_query(a: &SelectStatement, b: &SelectStatement) -> bool {
+    query_shape(a) == query_shape(b)
+}
+
+fn query_shape(stmt: &SelectStatement) -> String {
+    let mut stmt = stmt.clone();
+    for cte in &mut stmt.ctes {
+        if let CTEType::Web(spec) = &mut cte.cte_type {
+            let fields = spec.form_fields.iter_mut().map(|(_, value)| value);
+            for text in spec.body.iter_mut().chain(fields) {
+                if let Ok(json) = serde_json::from_str::<serde_json::Value>(text) {
+                    *text = json.to_string();
+                }
+            }
+        }
+    }
+
+    // The AST has no equality, but its debug text is complete.
+    let text = format!("{stmt:?}");
+    let marker = "Generator { name: \"";
+    let mut parts = text.split(marker);
+    let mut shape = parts.next().unwrap_or_default().to_string();
+    for part in parts {
+        let (name, rest) = part.split_once('"').unwrap_or((part, ""));
+        shape.push_str(&format!("{marker}{}\"{rest}", name.to_uppercase()));
+    }
+    shape
+}
+
+/// Every comment in `sql`, in order, without delimiters or outer spaces.
+pub fn comment_texts(sql: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut lexer = Lexer::with_mode(sql, LexerMode::PreserveComments);
+    loop {
+        match lexer.next_token_with_comments() {
+            Token::Eof => return found,
+            Token::LineComment(text) | Token::BlockComment(text) => {
+                found.push(text.trim().to_string());
+            }
+            _ => {}
+        }
+    }
+}
+
+// Binding strength, loosest first, matching `parser/expressions/`.
+const OR: u8 = 1;
+const AND: u8 = 2;
+const COMPARISON: u8 = 3;
+const ADDITIVE: u8 = 4;
+const MULTIPLICATIVE: u8 = 5;
+const PRIMARY: u8 = 6;
+
+fn precedence(expr: &SqlExpression) -> u8 {
+    match expr {
+        SqlExpression::BinaryOp { op, .. } => match op.to_uppercase().as_str() {
+            "OR" => OR,
+            "AND" => AND,
+            "+" | "-" => ADDITIVE,
+            "*" | "/" | "%" => MULTIPLICATIVE,
+            _ => COMPARISON,
+        },
+        SqlExpression::Not { .. }
+        | SqlExpression::Between { .. }
+        | SqlExpression::InList { .. }
+        | SqlExpression::NotInList { .. }
+        | SqlExpression::InSubquery { .. }
+        | SqlExpression::NotInSubquery { .. }
+        | SqlExpression::InSubqueryTuple { .. }
+        | SqlExpression::NotInSubqueryTuple { .. } => COMPARISON,
+        _ => PRIMARY,
+    }
+}
+
+fn star_prefix(table: &Option<String>) -> String {
+    table.as_ref().map_or_else(String::new, |t| format!("{t}."))
 }
 
 struct AstFormatter<'a> {
@@ -123,6 +229,9 @@ impl<'a> AstFormatter<'a> {
         if let Some(ref table) = stmt.from_table {
             writeln!(&mut result).unwrap();
             write!(&mut result, "{}{} {}", indent, self.keyword("FROM"), table).unwrap();
+            if let Some(ref alias) = stmt.from_alias {
+                write!(&mut result, " {} {}", self.keyword("AS"), alias).unwrap();
+            }
         } else if let Some(ref subquery) = stmt.from_subquery {
             writeln!(&mut result).unwrap();
             write!(&mut result, "{}{} (", indent, self.keyword("FROM")).unwrap();
@@ -141,6 +250,18 @@ impl<'a> AstFormatter<'a> {
             if let Some(ref alias) = stmt.from_alias {
                 write!(&mut result, " {} {}", self.keyword("AS"), alias).unwrap();
             }
+        }
+
+        // PIVOT wraps the FROM source written above
+        if let Some(TableSource::Pivot {
+            aggregate,
+            pivot_column,
+            pivot_values,
+            alias,
+            ..
+        }) = &stmt.from_source
+        {
+            self.format_pivot(&mut result, aggregate, pivot_column, pivot_values, alias);
         }
 
         // JOIN clauses
@@ -177,6 +298,19 @@ impl<'a> AstFormatter<'a> {
                 indent,
                 self.keyword("HAVING"),
                 self.format_expression(having)
+            )
+            .unwrap();
+        }
+
+        // QUALIFY clause
+        if let Some(ref qualify) = stmt.qualify {
+            writeln!(&mut result).unwrap();
+            write!(
+                &mut result,
+                "{}{} {}",
+                indent,
+                self.keyword("QUALIFY"),
+                self.format_expression(qualify)
             )
             .unwrap();
         }
@@ -219,6 +353,18 @@ impl<'a> AstFormatter<'a> {
                 offset
             )
             .unwrap();
+        }
+
+        // Set operations. Each right-hand side holds the ones that follow it.
+        for (operation, right) in &stmt.set_operations {
+            let keyword = match operation {
+                SetOperation::UnionAll => "UNION ALL",
+                SetOperation::Union => "UNION",
+                SetOperation::Intersect => "INTERSECT",
+                SetOperation::Except => "EXCEPT",
+            };
+            write!(&mut result, "\n{}{}\n", indent, self.keyword(keyword)).unwrap();
+            result.push_str(&self.format_select(right, indent_level));
         }
 
         // Emit trailing comment if present
@@ -382,6 +528,18 @@ impl<'a> AstFormatter<'a> {
                             crate::sql::parser::ast::DataFormat::Auto => "AUTO",
                         }
                     ));
+                }
+
+                // Add DELIMITER if specified
+                if let Some(delimiter) = web_spec.delimiter {
+                    let text = match delimiter {
+                        b'\t' => "\\t".to_string(),
+                        b'\n' => "\\n".to_string(),
+                        b'\r' => "\\r".to_string(),
+                        b'\'' => "''".to_string(),
+                        other => (other as char).to_string(),
+                    };
+                    web_str.push_str(&format!(" {} '{}'", self.keyword("DELIMITER"), text));
                 }
 
                 // Add JSON_PATH if specified
@@ -660,13 +818,18 @@ impl<'a> AstFormatter<'a> {
 
     fn format_select_item(&self, result: &mut String, item: &SelectItem) {
         match item {
-            SelectItem::Star { .. } => write!(result, "*").unwrap(),
+            SelectItem::Star { table_prefix, .. } => {
+                write!(result, "{}*", star_prefix(table_prefix)).unwrap()
+            }
             SelectItem::StarExclude {
-                excluded_columns, ..
+                table_prefix,
+                excluded_columns,
+                ..
             } => {
                 write!(
                     result,
-                    "* {} ({})",
+                    "{}* {} ({})",
+                    star_prefix(table_prefix),
                     self.keyword("EXCLUDE"),
                     excluded_columns.join(", ")
                 )
@@ -677,12 +840,23 @@ impl<'a> AstFormatter<'a> {
                 write!(
                     result,
                     "{} {} {}",
-                    self.format_expression(expr),
+                    self.format_operand(expr, COMPARISON),
                     self.keyword("AS"),
                     alias
                 )
                 .unwrap();
             }
+        }
+    }
+
+    /// Format an expression for a place that only accepts `level` or tighter,
+    /// with brackets if it binds more loosely than that.
+    fn format_operand(&self, expr: &SqlExpression, level: u8) -> String {
+        let text = self.format_expression(expr);
+        if precedence(expr) < level {
+            format!("({text})")
+        } else {
+            text
         }
     }
 
@@ -694,16 +868,19 @@ impl<'a> AstFormatter<'a> {
             SqlExpression::BooleanLiteral(b) => b.to_string().to_uppercase(),
             SqlExpression::Null => self.keyword("NULL"),
             SqlExpression::BinaryOp { left, op, right } => {
-                // Special handling for IS NULL / IS NOT NULL operators
-                if op == "IS NULL" || op == "IS NOT NULL" {
-                    format!("{} {}", self.format_expression(left), op)
+                // Comparisons do not chain, so both sides sit one level up.
+                // The rest are left-associative: only the right side does.
+                let level = precedence(expr);
+                let left_level = if level == COMPARISON {
+                    level + 1
                 } else {
-                    format!(
-                        "{} {} {}",
-                        self.format_expression(left),
-                        op,
-                        self.format_expression(right)
-                    )
+                    level
+                };
+                let left = self.format_operand(left, left_level);
+                if op == "IS NULL" || op == "IS NOT NULL" {
+                    format!("{} {}", left, op)
+                } else {
+                    format!("{} {} {}", left, op, self.format_operand(right, level + 1))
                 }
             }
             SqlExpression::FunctionCall {
@@ -808,16 +985,19 @@ impl<'a> AstFormatter<'a> {
             SqlExpression::Between { expr, lower, upper } => {
                 format!(
                     "{} {} {} {} {}",
-                    self.format_expression(expr),
+                    self.format_operand(expr, ADDITIVE),
                     self.keyword("BETWEEN"),
-                    self.format_expression(lower),
+                    self.format_operand(lower, ADDITIVE),
                     self.keyword("AND"),
-                    self.format_expression(upper)
+                    self.format_operand(upper, ADDITIVE)
                 )
             }
             SqlExpression::InList { expr, values } => {
-                let mut result =
-                    format!("{} {} (", self.format_expression(expr), self.keyword("IN"));
+                let mut result = format!(
+                    "{} {} (",
+                    self.format_operand(expr, ADDITIVE),
+                    self.keyword("IN")
+                );
                 for (i, val) in values.iter().enumerate() {
                     if i > 0 {
                         result.push_str(", ");
@@ -830,7 +1010,7 @@ impl<'a> AstFormatter<'a> {
             SqlExpression::NotInList { expr, values } => {
                 let mut result = format!(
                     "{} {} {} (",
-                    self.format_expression(expr),
+                    self.format_operand(expr, ADDITIVE),
                     self.keyword("NOT"),
                     self.keyword("IN")
                 );
@@ -844,7 +1024,11 @@ impl<'a> AstFormatter<'a> {
                 result
             }
             SqlExpression::Not { expr } => {
-                format!("{} {}", self.keyword("NOT"), self.format_expression(expr))
+                format!(
+                    "{} {}",
+                    self.keyword("NOT"),
+                    self.format_operand(expr, COMPARISON)
+                )
             }
             SqlExpression::ScalarSubquery { query } => {
                 // Check if subquery is complex enough to warrant multi-line formatting
@@ -875,7 +1059,7 @@ impl<'a> AstFormatter<'a> {
                     // Multi-line formatting
                     format!(
                         "{} {} (\n{}\n)",
-                        self.format_expression(expr),
+                        self.format_operand(expr, ADDITIVE),
                         self.keyword("IN"),
                         self.format_select(subquery, 1)
                     )
@@ -883,7 +1067,7 @@ impl<'a> AstFormatter<'a> {
                     // Inline formatting
                     format!(
                         "{} {} ({})",
-                        self.format_expression(expr),
+                        self.format_operand(expr, ADDITIVE),
                         self.keyword("IN"),
                         subquery_str
                     )
@@ -895,7 +1079,7 @@ impl<'a> AstFormatter<'a> {
                     // Multi-line formatting
                     format!(
                         "{} {} {} (\n{}\n)",
-                        self.format_expression(expr),
+                        self.format_operand(expr, ADDITIVE),
                         self.keyword("NOT"),
                         self.keyword("IN"),
                         self.format_select(subquery, 1)
@@ -904,7 +1088,7 @@ impl<'a> AstFormatter<'a> {
                     // Inline formatting
                     format!(
                         "{} {} {} ({})",
-                        self.format_expression(expr),
+                        self.format_operand(expr, ADDITIVE),
                         self.keyword("NOT"),
                         self.keyword("IN"),
                         subquery_str
@@ -928,7 +1112,7 @@ impl<'a> AstFormatter<'a> {
                 result
             }
             SqlExpression::ChainedMethodCall { base, method, args } => {
-                let mut result = format!("{}.{}", self.format_expression(base), method);
+                let mut result = format!("{}.{}", self.format_operand(base, PRIMARY), method);
                 result.push('(');
                 for (i, arg) in args.iter().enumerate() {
                     if i > 0 {
@@ -1122,28 +1306,7 @@ impl<'a> AstFormatter<'a> {
                     }
                 }
 
-                // Format PIVOT clause
-                write!(result, " {} (", self.keyword("PIVOT")).unwrap();
-                write!(result, "{}({}) ", aggregate.function, aggregate.column).unwrap();
-                write!(
-                    result,
-                    "{} {} {} (",
-                    self.keyword("FOR"),
-                    pivot_column,
-                    self.keyword("IN")
-                )
-                .unwrap();
-                for (i, val) in pivot_values.iter().enumerate() {
-                    if i > 0 {
-                        write!(result, ", ").unwrap();
-                    }
-                    write!(result, "'{}'", val).unwrap();
-                }
-                write!(result, "))").unwrap();
-
-                if let Some(pivot_alias) = alias {
-                    write!(result, " {} {}", self.keyword("AS"), pivot_alias).unwrap();
-                }
+                self.format_pivot(result, aggregate, pivot_column, pivot_values, alias);
             }
         }
 
@@ -1160,12 +1323,43 @@ impl<'a> AstFormatter<'a> {
                 write!(
                     result,
                     " {} {} {}",
-                    self.format_expression(&condition.left_expr),
+                    self.format_operand(&condition.left_expr, ADDITIVE),
                     self.format_join_operator(&condition.operator),
-                    self.format_expression(&condition.right_expr)
+                    self.format_operand(&condition.right_expr, ADDITIVE)
                 )
                 .unwrap();
             }
+        }
+    }
+
+    fn format_pivot(
+        &self,
+        result: &mut String,
+        aggregate: &PivotAggregate,
+        pivot_column: &str,
+        pivot_values: &[String],
+        alias: &Option<String>,
+    ) {
+        write!(result, " {} (", self.keyword("PIVOT")).unwrap();
+        write!(result, "{}({}) ", aggregate.function, aggregate.column).unwrap();
+        write!(
+            result,
+            "{} {} {} (",
+            self.keyword("FOR"),
+            pivot_column,
+            self.keyword("IN")
+        )
+        .unwrap();
+        for (i, val) in pivot_values.iter().enumerate() {
+            if i > 0 {
+                write!(result, ", ").unwrap();
+            }
+            write!(result, "'{}'", val).unwrap();
+        }
+        write!(result, "))").unwrap();
+
+        if let Some(pivot_alias) = alias {
+            write!(result, " {} {}", self.keyword("AS"), pivot_alias).unwrap();
         }
     }
 
@@ -1199,8 +1393,6 @@ impl<'a> AstFormatter<'a> {
 
 /// Parse and format SQL query using the AST
 pub fn format_sql_ast(query: &str) -> Result<String, String> {
-    use crate::sql::recursive_parser::Parser;
-
     let mut parser = Parser::new(query);
     match parser.parse() {
         Ok(stmt) => Ok(format_select_statement(&stmt)),
@@ -1210,8 +1402,6 @@ pub fn format_sql_ast(query: &str) -> Result<String, String> {
 
 /// Parse and format SQL with custom configuration
 pub fn format_sql_ast_with_config(query: &str, config: &FormatConfig) -> Result<String, String> {
-    use crate::sql::recursive_parser::Parser;
-
     let mut parser = Parser::new(query);
     match parser.parse() {
         Ok(stmt) => Ok(format_select_with_config(&stmt, &config)),
