@@ -5,6 +5,7 @@ interface so a reference engine (DuckDB today, SQLite / SQL Server later) is a
 drop-in. The corpus SQL always refers to its source by the file *stem* as the
 table name (this matches how sql-cli maps a loaded file to a table), so every
 adapter loads `data_file` into a table called `table` before running `sql`.
+`extra` names further data files, each a table called by its own stem.
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Sequence
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 # The release binary is `sql-cli` on Unix and `sql-cli.exe` on Windows.
@@ -35,8 +36,23 @@ class EngineResult:
 class Engine:
     name = "engine"
 
-    def run(self, data_file: str, table: str, sql: str) -> EngineResult:  # pragma: no cover
+    def run(self, data_file: str, table: str, sql: str, extra: Sequence[str] = ()) -> EngineResult:  # pragma: no cover
         raise NotImplementedError
+
+
+def with_file_ctes(sql: str, files: Sequence[str]) -> str:
+    """Put each CSV in front of `sql` as a CTE named by its stem.
+
+    sql-cli loads one file; a table it does not know silently reads that file
+    instead (P70), so a second table has to be supplied this way.
+    """
+    ctes = ", ".join(
+        f"WEB {Path(f).stem} AS (URL 'file://{(DATA_DIR / f).as_posix()}' FORMAT CSV)" for f in files
+    )
+    body = sql.lstrip()
+    if body[:5].upper() == "WITH ":
+        return f"WITH {ctes}, {body[5:]}"
+    return f"WITH {ctes} {body}"
 
 
 class SqlCliEngine(Engine):
@@ -47,8 +63,10 @@ class SqlCliEngine(Engine):
     def __init__(self, binary: Path = SQL_CLI):
         self.binary = binary
 
-    def run(self, data_file: str, table: str, sql: str) -> EngineResult:
+    def run(self, data_file: str, table: str, sql: str, extra: Sequence[str] = ()) -> EngineResult:
         path = DATA_DIR / data_file
+        if extra:
+            sql = with_file_ctes(sql, extra)
         cmd = [str(self.binary), str(path), "-q", sql, "-o", "json"]
         try:
             proc = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
@@ -79,17 +97,18 @@ class DuckDBEngine(Engine):
 
     name = "duckdb"
 
-    def run(self, data_file: str, table: str, sql: str) -> EngineResult:
+    def run(self, data_file: str, table: str, sql: str, extra: Sequence[str] = ()) -> EngineResult:
         import duckdb
 
-        path = DATA_DIR / data_file
-        loc = str(path).replace("'", "''")
         con = duckdb.connect()
         try:
-            if path.suffix == ".json":
-                con.execute(f'CREATE TABLE "{table}" AS SELECT * FROM read_json_auto(\'{loc}\')')
-            else:
-                con.execute(f'CREATE TABLE "{table}" AS SELECT * FROM read_csv_auto(\'{loc}\', header=true)')
+            for name, file in [(table, data_file), *((Path(f).stem, f) for f in extra)]:
+                path = DATA_DIR / file
+                loc = str(path).replace("'", "''")
+                if path.suffix == ".json":
+                    con.execute(f'CREATE TABLE "{name}" AS SELECT * FROM read_json_auto(\'{loc}\')')
+                else:
+                    con.execute(f'CREATE TABLE "{name}" AS SELECT * FROM read_csv_auto(\'{loc}\', header=true)')
             cur = con.execute(sql)
             cols = [d[0] for d in cur.description]
             rows = [dict(zip(cols, r)) for r in cur.fetchall()]

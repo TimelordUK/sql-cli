@@ -1,0 +1,150 @@
+# Tier 12: correlated subqueries on two small tables whose answers can be checked
+# by eye. Topics follow https://www.geeksforgeeks.org/sql/sql-correlated-subqueries/
+#
+# Expected, whichever way it is written:
+#   above_dept_average    Alice 5000 101, Carol 7000 102, Eve 4000 103
+#   is_a_manager          3 Carol, 5 Eve
+#   dept_without_staff    104 Marketing, 105 Finance
+#   update_preview        Alice and Bob 4750, everyone else unchanged
+#   delete_preview        Alice and Bob gone, 4 rows left
+#
+# Each question is asked twice. The correlated form is refused until P3 step 4
+# (docs/SQL_PARITY.md) and must then AGREE. The *_joined form asks the same
+# without correlation, and AGREEs today.
+#
+# sql-cli only reads, so the page's UPDATE and DELETE are written as a SELECT of
+# what the table would hold afterwards.
+
+[[case]]
+id = "csq_above_dept_average"
+data = "csq_employees.csv"
+sql = """
+SELECT emp.last_name, emp.salary, emp.department_id FROM csq_employees emp
+WHERE emp.salary > (SELECT AVG(peer.salary) FROM csq_employees peer
+                    WHERE peer.department_id = emp.department_id)
+ORDER BY emp.employee_id"""
+expect = "GAP"
+
+[[case]]
+id = "csq_above_dept_average_inner_unqualified"
+data = "csq_employees.csv"
+sql = """
+SELECT last_name, salary, department_id FROM csq_employees emp
+WHERE salary > (SELECT AVG(salary) FROM csq_employees
+                WHERE department_id = emp.department_id)
+ORDER BY employee_id"""
+# As the page writes it: only the outer column has a prefix.
+expect = "GAP"
+
+[[case]]
+id = "csq_above_dept_average_joined"
+data = "csq_employees.csv"
+sql = """
+WITH dept AS (SELECT department_id AS dept_id, AVG(salary) AS average
+              FROM csq_employees GROUP BY department_id)
+SELECT emp.last_name, emp.salary, emp.department_id
+FROM csq_employees emp JOIN dept ON emp.department_id = dept.dept_id
+WHERE emp.salary > dept.average
+ORDER BY emp.employee_id"""
+
+[[case]]
+id = "csq_is_a_manager"
+data = "csq_employees.csv"
+sql = """
+SELECT mgr.employee_id, mgr.last_name, mgr.job_id, mgr.department_id
+FROM csq_employees mgr
+WHERE EXISTS (SELECT 1 FROM csq_employees report
+              WHERE report.manager_id = mgr.employee_id)
+ORDER BY mgr.employee_id"""
+expect = "GAP"
+
+[[case]]
+id = "csq_is_a_manager_joined"
+data = "csq_employees.csv"
+sql = """
+SELECT employee_id, last_name, job_id, department_id FROM csq_employees
+WHERE employee_id IN (SELECT manager_id FROM csq_employees)
+ORDER BY employee_id"""
+
+[[case]]
+id = "csq_dept_without_staff"
+data = "csq_departments.csv"
+tables = ["csq_employees.csv"]
+sql = """
+SELECT dept.department_id, dept.department_name FROM csq_departments dept
+WHERE NOT EXISTS (SELECT 1 FROM csq_employees emp
+                  WHERE emp.department_id = dept.department_id)
+ORDER BY dept.department_id"""
+expect = "GAP"
+
+[[case]]
+id = "csq_dept_without_staff_joined"
+data = "csq_departments.csv"
+tables = ["csq_employees.csv"]
+sql = """
+SELECT dept.department_id, dept.department_name
+FROM csq_departments dept
+LEFT JOIN csq_employees emp ON dept.department_id = emp.department_id
+WHERE emp.employee_id IS NULL
+ORDER BY dept.department_id"""
+
+[[case]]
+id = "csq_update_preview"
+data = "csq_employees.csv"
+sql = """
+SELECT employee_id, last_name,
+       CASE WHEN department_id = 101
+            THEN (SELECT ROUND(AVG(peer.salary), 2) FROM csq_employees peer
+                  WHERE peer.department_id = csq_employees.department_id)
+            ELSE salary END AS salary
+FROM csq_employees
+ORDER BY employee_id"""
+expect = "GAP"
+
+[[case]]
+id = "csq_update_preview_joined"
+data = "csq_employees.csv"
+sql = """
+WITH paid AS (SELECT employee_id, last_name, department_id, salary,
+                     AVG(salary) OVER (PARTITION BY department_id) AS average
+              FROM csq_employees)
+SELECT employee_id, last_name,
+       CASE WHEN department_id = 101 THEN ROUND(average, 2) ELSE salary END AS salary
+FROM paid
+ORDER BY employee_id"""
+
+[[case]]
+id = "csq_update_as_published"
+data = "csq_employees.csv"
+sql = """
+SELECT employee_id,
+       CASE WHEN department_id = 101
+            THEN ROUND((SELECT AVG(salary) FROM csq_employees
+                        WHERE department_id = csq_employees.department_id), 2)
+            ELSE salary END AS salary
+FROM csq_employees
+ORDER BY employee_id"""
+# The page's UPDATE is not correlated: with no alias inside, both sides are the
+# inner table, so it is everyone's average, 5000, and not the department's 4750.
+
+[[case]]
+id = "csq_delete_preview"
+data = "csq_employees.csv"
+tables = ["csq_departments.csv"]
+sql = """
+SELECT * FROM csq_employees
+WHERE NOT EXISTS (SELECT 1 FROM csq_departments dept
+                  WHERE dept.department_id = csq_employees.department_id
+                    AND dept.department_name = 'Sales')
+ORDER BY employee_id"""
+expect = "GAP"
+
+[[case]]
+id = "csq_delete_preview_joined"
+data = "csq_employees.csv"
+tables = ["csq_departments.csv"]
+sql = """
+SELECT * FROM csq_employees
+WHERE department_id NOT IN (SELECT department_id FROM csq_departments
+                            WHERE department_name = 'Sales')
+ORDER BY employee_id"""

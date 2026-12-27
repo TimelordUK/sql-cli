@@ -65,8 +65,8 @@ session apiece to fix properly, so **discovery is paused and the effort moves to
 picking them off**. Widen the corpus again when the open list is short, or
 opportunistically when a fix needs a case that doesn't exist yet.
 
-Corpus coverage today: tiers 01–10, **292 cases** (254 AGREE / 2 DIFFER /
-26 GAP / 1 OURS_ONLY / 9 BOTH_ERR as of 2026-12-27, after [P3](#p3) step 3, [P71](#p71) and [P72](#p72); before that `EXISTS` ([P3](#p3) step 2) and [P69](#p69); before that [P60](#p60),
+Corpus coverage today: tiers 01–10 and 12, **305 cases** (260 AGREE / 2 DIFFER /
+33 GAP / 1 OURS_ONLY / 9 BOTH_ERR as of 2026-12-27, after [P3](#p3) step 3, [P71](#p71) and [P72](#p72); before that `EXISTS` ([P3](#p3) step 2) and [P69](#p69); before that [P60](#p60),
 [P66](#p66), [P14](#p14), [P22](#p22), [P23](#p23), [P32](#p32), [P47](#p47) and [P65](#p65); before that,
 2026-10-10, [P63](#p63) and
 [P64](#p64) fixed the single-equality hash join's RIGHT layout and its operand
@@ -267,7 +267,10 @@ annotation be removed.
 ### P3 — Correlated subqueries do not apply the outer-row correlation
 - **Status:** 🔴 OPEN — **theme / root cause**, covers several corpus cases
 - **Corpus:** `05_subqueries.toml :: *correlated*` (except `*_uncorrelated`), all
-  GAP: refused with a clear error since step 3 (2026-12-27).
+  GAP: refused with a clear error since step 3 (2026-12-27). `12_correlated.toml`
+  adds worked examples on two small tables, each also asked without correlation;
+  those AGREE today. `examples/correlated_subqueries.sql` has them as a script.
+  Step 4 must turn the correlated ones into AGREE, and drop the example's `[SKIP]`s.
 - **Observed:** A subquery referencing an outer column (`WHERE x.region = s.region`)
   does not see the outer row — it evaluates as if the outer reference is empty,
   so correlated scalar subqueries error ("0 rows"), correlated `IN` returns an
@@ -3055,6 +3058,16 @@ out of date.
 - **Observed:** `SELECT score * 2 dbl FROM t` is refused with "Unexpected 'dbl'
   after end of statement". DuckDB accepts it.
 - **Found:** 2026-12-27, probing for P3 step 3.
+
+### P76 — The loaded table cannot be joined when FROM is a CTE or derived table
+- **Status:** 🔴 OPEN — an error
+- **Corpus:** `04_joins.toml :: join_loaded_table_after_cte`
+- **Observed:** `WITH c AS (…) SELECT … FROM c JOIN trades t ON …` fails with
+  "Cannot resolve table 'trades' for JOIN". The other way round,
+  `FROM trades t JOIN c`, works, and so do temp tables on both sides.
+- **Cause:** a JOIN target is looked up among the CTEs and temp tables, or as the
+  main FROM table by name ([P4](#p4)). Here the FROM table is `c`.
+- **Found:** 2026-12-27, writing `examples/correlated_subqueries.sql`.
 
 ---
 

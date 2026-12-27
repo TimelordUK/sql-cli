@@ -1,0 +1,7 @@
+employee_id,last_name,salary,department_id,manager_id,job_id
+1,Alice,5000,101,3,SalesRep
+2,Bob,4500,101,3,SalesRep
+3,Carol,7000,102,,Manager
+4,David,6000,102,3,Developer
+5,Eve,4000,103,,HR
+6,Frank,3500,103,5,HR

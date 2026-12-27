@@ -114,8 +114,9 @@ def main() -> int:
         data = case["data"]
         sql = case["sql"]
         table = Path(data).stem
-        cli_res = cli.run(data, table, sql)
-        ref_res = ref.run(data, table, sql)
+        extra = case.get("tables", [])
+        cli_res = cli.run(data, table, sql, extra)
+        ref_res = ref.run(data, table, sql, extra)
         b, detail = bucket(cli_res, ref_res, sql)
         counts[b] = counts.get(b, 0) + 1
 
