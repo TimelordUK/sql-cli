@@ -70,7 +70,8 @@ impl WhereAliasExpander {
     /// Recursively expand aliases in an expression.
     /// Returns the expanded expression and whether any expansion occurred.
     ///
-    /// Only two node kinds carry a real rule; everything else is pure structural
+    /// Only a column, and a method call on one, carry a real rule; everything
+    /// else is pure structural
     /// recursion, so it is delegated to [`walk::map_children`]. That helper is
     /// exhaustive by construction and treats a nested subquery's `SelectStatement`
     /// as an **opaque scope boundary** — it descends into the same-scope operands
@@ -84,7 +85,7 @@ impl WhereAliasExpander {
         aliases: &HashMap<String, SqlExpression>,
     ) -> (SqlExpression, bool) {
         match expr {
-            // Rule 1: a bare (un-prefixed) column reference that names a SELECT
+            // A bare (un-prefixed) column reference that names a SELECT
             // alias is replaced by that alias's expression.
             SqlExpression::Column(col_ref) => {
                 if col_ref.table_prefix.is_none() {
@@ -99,17 +100,14 @@ impl WhereAliasExpander {
                 (expr.clone(), false)
             }
 
-            // Rule 2: a method call's receiver is a bare column-name *string*, not
-            // a child expression, so the walker can't reach it. Substitute the
-            // receiver here when it names an alias resolving to a simple column,
-            // then recurse into the args normally.
-            SqlExpression::MethodCall {
-                object,
-                method,
-                args,
-            } => {
+            // A receiver that is also an alias for a computed expression stays as
+            // it is, because it may be a real column of the same name. Any other
+            // position gets that case wrong (P72); fixing it removes this arm.
+            SqlExpression::MethodCall { base, method, args }
+                if Self::names_computed_alias(base, aliases) =>
+            {
                 let mut expanded = false;
-                let new_args: Vec<SqlExpression> = args
+                let args = args
                     .iter()
                     .map(|arg| {
                         let (new_arg, arg_expanded) = Self::expand_expression(arg, aliases);
@@ -117,27 +115,12 @@ impl WhereAliasExpander {
                         new_arg
                     })
                     .collect();
-
-                let mut new_object = object.clone();
-                if let Some(SqlExpression::Column(col_ref)) = aliases.get(object) {
-                    if col_ref.table_prefix.is_none() {
-                        debug!(
-                            "Expanding alias '{}' in WHERE method call to column '{}'",
-                            object, col_ref.name
-                        );
-                        new_object = col_ref.name.clone();
-                        expanded = true;
-                    }
-                }
-
-                (
-                    SqlExpression::MethodCall {
-                        object: new_object,
-                        method: method.clone(),
-                        args: new_args,
-                    },
-                    expanded,
-                )
+                let call = SqlExpression::MethodCall {
+                    base: base.clone(),
+                    method: method.clone(),
+                    args,
+                };
+                (call, expanded)
             }
 
             // Everything else: structural recursion via the walker. It visits
@@ -153,6 +136,19 @@ impl WhereAliasExpander {
                 (new_expr, expanded)
             }
         }
+    }
+
+    fn names_computed_alias(
+        expr: &SqlExpression,
+        aliases: &HashMap<String, SqlExpression>,
+    ) -> bool {
+        let SqlExpression::Column(column) = expr else {
+            return false;
+        };
+        column.table_prefix.is_none()
+            && aliases.get(&column.name).is_some_and(
+                |alias| !matches!(alias, SqlExpression::Column(c) if c.table_prefix.is_none()),
+            )
     }
 
     /// Expand aliases in WHERE clause conditions
@@ -374,7 +370,7 @@ mod tests {
         )]);
 
         let expr = SqlExpression::MethodCall {
-            object: "name".to_string(),
+            base: Box::new(SqlExpression::Column(ColumnRef::unquoted("name".into()))),
             method: "Contains".to_string(),
             args: vec![SqlExpression::StringLiteral("united".to_string())],
         };
@@ -383,8 +379,8 @@ mod tests {
 
         assert!(changed);
         match expanded {
-            SqlExpression::MethodCall { object, method, .. } => {
-                assert_eq!(object, "name.common");
+            SqlExpression::MethodCall { base, method, .. } => {
+                assert!(matches!(*base, SqlExpression::Column(c) if c.name == "name.common"));
                 assert_eq!(method, "Contains");
             }
             other => panic!("Expected MethodCall, got {other:?}"),
@@ -400,7 +396,7 @@ mod tests {
         )]);
 
         let expr = SqlExpression::MethodCall {
-            object: "capital".to_string(),
+            base: Box::new(SqlExpression::Column(ColumnRef::unquoted("capital".into()))),
             method: "Contains".to_string(),
             args: vec![SqlExpression::StringLiteral("x".to_string())],
         };
@@ -410,7 +406,8 @@ mod tests {
         assert!(!changed);
         assert!(matches!(
             expanded,
-            SqlExpression::MethodCall { object, .. } if object == "capital"
+            SqlExpression::MethodCall { base, .. }
+                if matches!(&*base, SqlExpression::Column(c) if c.name == "capital")
         ));
     }
 

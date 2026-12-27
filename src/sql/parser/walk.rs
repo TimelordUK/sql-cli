@@ -130,23 +130,11 @@ pub fn map_children_crossing<C>(
         },
 
         // ---- Same-scope children ----
-        SqlExpression::MethodCall {
-            object,
-            method,
-            args,
-        } => SqlExpression::MethodCall {
-            object,
+        SqlExpression::MethodCall { base, method, args } => SqlExpression::MethodCall {
+            base: Box::new(f(&mut *ctx, *base)),
             method,
             args: args.into_iter().map(|e| f(&mut *ctx, e)).collect(),
         },
-
-        SqlExpression::ChainedMethodCall { base, method, args } => {
-            SqlExpression::ChainedMethodCall {
-                base: Box::new(f(&mut *ctx, *base)),
-                method,
-                args: args.into_iter().map(|e| f(&mut *ctx, e)).collect(),
-            }
-        }
 
         SqlExpression::FunctionCall {
             name,
@@ -302,11 +290,11 @@ pub fn visit_children_crossing<'a, C>(
         }
 
         // ---- Same-scope children ----
-        SqlExpression::MethodCall { args, .. } | SqlExpression::FunctionCall { args, .. } => {
+        SqlExpression::FunctionCall { args, .. } => {
             args.iter().for_each(|e| f(&mut *ctx, e));
         }
 
-        SqlExpression::ChainedMethodCall { base, args, .. } => {
+        SqlExpression::MethodCall { base, args, .. } => {
             f(&mut *ctx, base);
             args.iter().for_each(|e| f(&mut *ctx, e));
         }

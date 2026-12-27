@@ -67,7 +67,7 @@ refused with it. The nvim plugin always passes that flag.
 | ~~F7~~ | `PIVOT` after `FROM` is dropped | ✅ fixed 2026-12-27 |
 | ~~F8~~ | `x.*` becomes `*` | ✅ fixed 2026-12-27 |
 | ~~F9~~ | `DELIMITER` is dropped from a WEB CTE | ✅ fixed 2026-12-27 |
-| F10 | Quotes are lost: `'it''s'`, `AS "Total Sales"`, `"my table"`, and quoted names in `EXCLUDE`, `PARTITION BY` and before a method | refused |
+| F10 | Quotes are lost: `'it''s'`, `AS "Total Sales"`, `"my table"`, and quoted names in `EXCLUDE` and `PARTITION BY` | refused |
 | F11 | Forms written wrongly: `CAST`, `TRY_CAST`, `UNNEST`, tuple `IN`, an aliased derived table in a JOIN, `DateTime()` | refused |
 | F12 | JSON request bodies are re-indented and their keys sorted | same JSON |
 | F13 | Noise: `COUNT('*')`, `a \|\| b` written as `TEXTJOIN('', 1, a, b)`, `AS expr_1`, default window frames written out, a blank line after `SELECT` under a `WITH` | same query |

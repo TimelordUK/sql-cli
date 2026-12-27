@@ -106,7 +106,8 @@ Suggested fix order, by silent blast radius:
 | 9f | [P42](#p42) `MODE` is numeric-only | Companion to [R12](ENGINE_REFACTORING.md#r12), and cheap if taken with it: the shadowed implementation already handles non-numerics and preserves type, so the fix is largely to stop the live path throwing away what it knows. Also buys the corpus its clearest tie-break case |
 | 10 | [P25](#p25), [P26](#p26), [P15](#p15), [P38](#p38), [P67](#p67) | Hard errors — visible, so less urgent than any of the above |
 | 10 | [P68](#p68) `__expr_1` in `SELECT *` | Silent, but an extra column rather than a wrong value |
-| next | [P71](#p71) a method call ignores its table prefix | Silent wrong rows in a join |
+| ~~next~~ | ~~[P71](#p71) a method call ignores its table prefix~~ | ✅ **Fixed 2026-12-27**. Found [P72](#p72) |
+| next | [P72](#p72) a SELECT alias beats a real column in WHERE | Silent wrong rows, in a common shape: `UPPER(x) AS x … WHERE x = …` |
 | decide | [P70](#p70) unknown table reads the loaded file | Silent, and may be deliberate. Decide *whether* before how |
 | 10b | [P39](#p39) `x/0` errors, voiding the whole statement | Hard error like row 10, but the only one whose blast radius is the *query* rather than the cell. Settle the four inconsistent call sites as one decision; it currently has no live probe (see the entry) |
 | 11 | [P35](#p35), [P36](#p36), [P43](#p43) | Not parity obligations — a DuckDB extension, a naming difference, and a `RANGE` endpoint convention. Decide *whether*, not just when. P43 is the one with a migration cost attached, so it wants deciding before it accumulates more callers |
@@ -2986,15 +2987,37 @@ out of date.
 - **Found:** 2026-12-26, probing `EXISTS`.
 
 ### P71 — A method call ignores its table prefix
-- **Status:** 🔴 OPEN — silent
-- **Corpus:** none; DuckDB has no `.Contains()`, so this needs a Python test.
+- **Status:** ✅ FIXED 2026-12-27
+- **Corpus:** `04_joins.toml :: join_method_on_joined_side`,
+  `join_method_in_select`, `join_method_in_case`, `join_method_in_order_by`
+  (AGREE). `tests/python_tests/test_method_receiver.py` covers the correlated
+  case, which DuckDB cannot bind in this form.
 - **Observed:** joining `l` and `r`, which both have `name`,
   `WHERE r.name.Contains('aa')` tests `l.name` and returns the wrong row.
   `WHERE r.name LIKE '%aa%'` is right.
 - **Cause:** the parser builds `MethodCall { object: String }` from the column
-  name alone, so the prefix is gone before evaluation. `object` should be a
-  column reference.
+  name alone, so the prefix is gone before evaluation.
+- **Fix:** `MethodCall` and `ChainedMethodCall` are one variant whose base is an
+  expression, so a receiver resolves as any column does and every walker sees
+  it. That second part closed a silent hole: a correlated subquery whose only
+  outer reference was a receiver ran as if uncorrelated.
 - **Found:** 2026-12-26, by the formatter survey (`docs/FORMATTER_FIDELITY.md`).
+
+### P72 — A SELECT alias beats a real column of the same name in WHERE
+- **Status:** 🔴 OPEN — silent
+- **Corpus:** `02_where.toml :: where_alias_shadows_column_computed`,
+  `where_alias_shadows_column_renamed` (DIFFER), `where_method_alias_shadows_column`
+  (AGREE, guards the one position that is right).
+- **Observed:** `SELECT id, amt * 2 AS amt FROM q WHERE amt > 15` filters on
+  `amt * 2`. DuckDB filters on the column, and uses an alias only when no column
+  has that name.
+- **Cause:** `WhereAliasExpander` rewrites the AST without knowing the table's
+  columns, and its header lists this as a limitation.
+- **Fix:** give it the column names, or resolve the alias when the column lookup
+  fails. Then drop its special arm for method receivers, which also makes
+  `UPPER(x) AS u … WHERE u.Contains('A')` work. Check `GroupByAliasExpander` and
+  the HAVING and ORDER BY aliases for the same assumption.
+- **Found:** 2026-12-27, checking P71 for side effects.
 
 ---
 

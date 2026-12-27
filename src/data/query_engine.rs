@@ -402,8 +402,7 @@ impl QueryEngine {
             SqlExpression::NotInSubquery { expr, .. } => Self::contains_unnest(expr),
             SqlExpression::ScalarSubquery { .. } => false, // Subqueries are handled separately
             SqlExpression::WindowFunction { args, .. } => args.iter().any(Self::contains_unnest),
-            SqlExpression::MethodCall { args, .. } => args.iter().any(Self::contains_unnest),
-            SqlExpression::ChainedMethodCall { base, args, .. } => {
+            SqlExpression::MethodCall { base, args, .. } => {
                 Self::contains_unnest(base) || args.iter().any(Self::contains_unnest)
             }
             _ => false,
@@ -467,7 +466,7 @@ impl QueryEngine {
                     Self::collect_window_specs(item, specs);
                 }
             }
-            SqlExpression::ChainedMethodCall { base, args, .. } => {
+            SqlExpression::MethodCall { base, args, .. } => {
                 Self::collect_window_specs(base, specs);
                 for arg in args {
                     Self::collect_window_specs(arg, specs);
@@ -480,8 +479,7 @@ impl QueryEngine {
             | SqlExpression::BooleanLiteral(_)
             | SqlExpression::Null
             | SqlExpression::DateTimeToday { .. }
-            | SqlExpression::DateTimeConstructor { .. }
-            | SqlExpression::MethodCall { .. } => {}
+            | SqlExpression::DateTimeConstructor { .. } => {}
             // Catch-all for any other variants
             _ => {}
         }
@@ -538,10 +536,7 @@ impl QueryEngine {
             }
             SqlExpression::InSubquery { expr, .. } => Self::contains_window_function(expr),
             SqlExpression::NotInSubquery { expr, .. } => Self::contains_window_function(expr),
-            SqlExpression::MethodCall { args, .. } => {
-                args.iter().any(Self::contains_window_function)
-            }
-            SqlExpression::ChainedMethodCall { base, args, .. } => {
+            SqlExpression::MethodCall { base, args, .. } => {
                 Self::contains_window_function(base)
                     || args.iter().any(Self::contains_window_function)
             }
@@ -646,12 +641,7 @@ impl QueryEngine {
             SqlExpression::NotInSubquery { expr, .. } => {
                 Self::collect_window_function_specs(expr, output_column_index, specs);
             }
-            SqlExpression::MethodCall { args, .. } => {
-                for arg in args {
-                    Self::collect_window_function_specs(arg, output_column_index, specs);
-                }
-            }
-            SqlExpression::ChainedMethodCall { base, args, .. } => {
+            SqlExpression::MethodCall { base, args, .. } => {
                 Self::collect_window_function_specs(base, output_column_index, specs);
                 for arg in args {
                     Self::collect_window_function_specs(arg, output_column_index, specs);

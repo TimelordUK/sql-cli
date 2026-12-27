@@ -155,12 +155,7 @@ impl<'a> ArithmeticEvaluator<'a> {
                 args,
                 window_spec,
             } => self.evaluate_window_function(name, args, window_spec, row_index),
-            SqlExpression::MethodCall {
-                object,
-                method,
-                args,
-            } => self.evaluate_method_call(object, method, args, row_index),
-            SqlExpression::ChainedMethodCall { base, method, args } => {
+            SqlExpression::MethodCall { base, method, args } => {
                 // Evaluate the base expression first, then apply the method
                 let base_value = self.evaluate(base, row_index)?;
                 self.evaluate_method_on_value(&base_value, method, args, row_index)
@@ -1131,35 +1126,6 @@ impl<'a> ArithmeticEvaluator<'a> {
         rows.iter()
             .map(|&row| window_fn.compute(&context, row, args, &mut adapter))
             .collect()
-    }
-
-    /// Evaluate a method call on a column (e.g., `column.Trim()`)
-    fn evaluate_method_call(
-        &mut self,
-        object: &str,
-        method: &str,
-        args: &[SqlExpression],
-        row_index: usize,
-    ) -> Result<DataValue> {
-        // Get column value
-        let col_index = self.table.get_column_index(object).ok_or_else(|| {
-            let suggestion = self.find_similar_column(object);
-            match suggestion {
-                Some(similar) => {
-                    anyhow!("Column '{}' not found. Did you mean '{}'?", object, similar)
-                }
-                None => anyhow!("Column '{}' not found", object),
-            }
-        })?;
-
-        let cell_value = self.table.get_value(row_index, col_index).cloned();
-
-        self.evaluate_method_on_value(
-            &cell_value.unwrap_or(DataValue::Null),
-            method,
-            args,
-            row_index,
-        )
     }
 
     /// Evaluate a method on a value

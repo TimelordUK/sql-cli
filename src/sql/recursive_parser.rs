@@ -611,10 +611,7 @@ impl Parser {
                 Self::contains_aggregate_function(left) || Self::contains_aggregate_function(right)
             }
             SqlExpression::Not { expr } => Self::contains_aggregate_function(expr),
-            SqlExpression::MethodCall { args, .. } => {
-                args.iter().any(Self::contains_aggregate_function)
-            }
-            SqlExpression::ChainedMethodCall { base, args, .. } => {
+            SqlExpression::MethodCall { base, args, .. } => {
                 Self::contains_aggregate_function(base)
                     || args.iter().any(Self::contains_aggregate_function)
             }

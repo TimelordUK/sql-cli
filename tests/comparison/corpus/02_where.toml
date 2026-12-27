@@ -390,3 +390,25 @@ sql = "SELECT id FROM predicate_text WHERE word ORDER BY id"
 expect = "BOTH_ERR"
 # P62 / D4. Text that does not read as a boolean is an error, in DuckDB and,
 # once fixed, here; WHERE read it as TRUE when non-empty.
+
+# --- P72: a real column wins over a SELECT alias of the same name ---
+
+[[case]]
+id = "where_alias_shadows_column_computed"
+data = "null_edges.csv"
+sql = "SELECT id, score * 2 AS score FROM null_edges WHERE score > 40 ORDER BY id"
+# WHERE filters on score * 2 here, on score in DuckDB.
+expect = "DIFFER"
+
+[[case]]
+id = "where_alias_shadows_column_renamed"
+data = "null_edges.csv"
+sql = "SELECT score, id AS score2, team AS label FROM null_edges WHERE label LIKE '%a%' ORDER BY id"
+# WHERE reads team here, label in DuckDB.
+expect = "DIFFER"
+
+[[case]]
+id = "where_method_alias_shadows_column"
+data = "null_edges.csv"
+sql = "SELECT id, UPPER(label) AS label FROM null_edges WHERE label.contains('a') ORDER BY id"
+# Right today: a method's receiver is not replaced by a computed alias.
