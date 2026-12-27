@@ -108,11 +108,11 @@ Suggested fix order, by silent blast radius:
 | 10 | [P68](#p68) `__expr_1` in `SELECT *` | Silent, but an extra column rather than a wrong value |
 | ~~next~~ | ~~[P71](#p71) a method call ignores its table prefix~~ | ✅ **Fixed 2026-12-27**. Found [P72](#p72) |
 | ~~next~~ | ~~[P72](#p72) a SELECT alias beats a real column in WHERE and GROUP BY~~ | ✅ **Fixed 2026-12-27** |
+| next | [P79](#p79) OFFSET without LIMIT is ignored | Silent, and a small fix |
 | next | [P74](#p74) an aggregate in HAVING is wrong inside a subquery | Silent, in a common shape: `IN (SELECT k … GROUP BY k HAVING COUNT(*) > 1)` finds nothing |
 | next | [P73](#p73) no subquery works inside a CTE, derived table or UNION arm | An error, but a wide gap, and [P3](#p3) step 4 wants it closed first |
 | ~~decide~~ | ~~[P70](#p70) unknown table reads the loaded file~~ | ✅ **Fixed 2026-12-27**, with [P76](#p76) and [P77](#p77) |
 | ~~next~~ | ~~[P78](#p78) ORDER BY / LIMIT after a UNION go to the last arm~~ | ✅ **Fixed 2026-12-27**. Found [P79](#p79) |
-| next | [P79](#p79) OFFSET without LIMIT is ignored | Silent, and a small fix |
 | 10b | [P39](#p39) `x/0` errors, voiding the whole statement | Hard error like row 10, but the only one whose blast radius is the *query* rather than the cell. Settle the four inconsistent call sites as one decision; it currently has no live probe (see the entry) |
 | 11 | [P35](#p35), [P36](#p36), [P43](#p43) | Not parity obligations — a DuckDB extension, a naming difference, and a `RANGE` endpoint convention. Decide *whether*, not just when. P43 is the one with a migration cost attached, so it wants deciding before it accumulates more callers |
 | 12 | [P40](#p40) a generator's args can't reference columns | Hard error and loudly signposted, so last by blast radius. **Piece 1 (the message) shipped 2026-09-06** after it misdirected a second investigation; pieces 2 (resolve args against the real table) and 3 (row-wise explode) remain, and the explode feature still waits on the `UNNEST` decision |

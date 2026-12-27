@@ -44,7 +44,43 @@ A misspelt `GROUP BY` key put every row in one NULL group, and a misspelt
 column inside a grouped aggregate gave NULLs. A key expression that fails on a
 row, such as a bad `CAST`, is now an error too.
 
+#### **An unknown table name is an error**
+Any unrecognised name after `FROM` used to read the loaded file. It is now
+`Unknown table 'x'. Available: ...`. The loaded file answers to its own name,
+that name made SQL-friendly (`my-file` as `my_file`), and always `data`.
+**Scripts using any other stand-in name need changing.**
+
+#### **`UNION`, `INTERSECT` and `EXCEPT` return different, correct rows**
+- Every `SELECT` after the first read the first one's table, whatever it named.
+- `ORDER BY`, `LIMIT` and `INTO` after the last `SELECT` applied to that one
+  only. They now apply to the whole result.
+- Operations run left to right, with `INTERSECT` first. `a EXCEPT b EXCEPT c` was
+  read right to left, and `a UNION b UNION ALL c` lost the duplicates `c` adds.
+- `ORDER BY` or `LIMIT` *before* a `UNION`, and `ORDER BY` an expression after
+  one, are now errors. Use a derived table:
+  `SELECT * FROM (SELECT ... LIMIT 1) t UNION ...`.
+
+#### **A real column wins over a `SELECT` alias of the same name**
+In `SELECT amt * 2 AS amt FROM q WHERE amt > 15`, `WHERE` and `GROUP BY` now use
+the column. The switches `--no-where-expansion` and `--no-group-by-expansion`
+are gone.
+
+#### **A correlated subquery is an error**
+One that uses a column of the outer query gave wrong answers. It is refused until
+it is supported.
+
+#### **A scalar subquery that finds no row is NULL**
+It was an error.
+
+#### **Formatting refuses a query it would change**
+The formatter dropped brackets, table aliases, `UNION`, `QUALIFY` and `PIVOT`.
+Those are kept now, and the result is parsed again and compared before it is
+returned. The Neovim plugin leaves the buffer alone when formatting fails.
+
 ### 🐛 Bug Fixes
+- `r.name.Contains('x')` in a join tested the other table's `name` when both had one.
+- The loaded file can be joined when `FROM` is a CTE or derived table.
+- In a script, a subquery naming the loaded file could read a `#temp` table.
 - In a grouped query, `ORDER BY 1` sorted by the grouping key instead of the
   first selected column, and `DISTINCT` could fail to remove duplicates.
 - `x IN (SELECT MAX(y) FROM t GROUP BY z)` failed with "returned 2 columns".
@@ -59,6 +95,7 @@ row, such as a bad `CAST`, is now an error too.
 ### ✨ Features
 - `NTILE`, `NTH_VALUE`, `PERCENT_RANK` and `CUME_DIST` window functions.
 - `NOT LIKE` and `NOT BETWEEN`.
+- `EXISTS` and `NOT EXISTS`, for subqueries that do not use the outer query's columns.
 
 #### **`NULLS FIRST` / `NULLS LAST` in `ORDER BY`**
 ```sql
