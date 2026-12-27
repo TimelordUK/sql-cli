@@ -166,3 +166,23 @@ id = "group_by_with_constant"
 data = "null_edges.csv"
 sql = "SELECT 'x' AS k, team, COUNT(*) AS n FROM null_edges GROUP BY team ORDER BY team"
 expect = "GAP"
+
+# --- P72: a real column wins over a SELECT alias of the same name ---
+
+[[case]]
+id = "group_by_alias_shadows_column"
+data = "null_edges.csv"
+sql = "SELECT LENGTH(label) AS label, COUNT(*) AS n FROM null_edges GROUP BY label ORDER BY 1, 2"
+# Groups by the column, so labels of equal length stay separate rows.
+
+[[case]]
+id = "group_by_alias_shadows_other_column"
+data = "null_edges.csv"
+sql = "SELECT score AS team, COUNT(*) AS n FROM null_edges GROUP BY team ORDER BY 1"
+expect = "BOTH_ERR"
+# team is the column, which leaves score ungrouped. This grouped by score.
+
+[[case]]
+id = "group_by_alias_only"
+data = "null_edges.csv"
+sql = "SELECT LENGTH(label) AS len, COUNT(*) AS n FROM null_edges GROUP BY len ORDER BY 1 NULLS LAST"

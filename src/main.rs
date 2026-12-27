@@ -440,8 +440,6 @@ struct NonInteractiveArgs {
     rewrite_analysis_arg: bool,
     lift_in_arg: bool,
     debug_arg: bool,
-    no_where_expansion_arg: bool,
-    no_group_by_expansion_arg: bool,
     no_having_expansion_arg: bool,
     no_order_by_expansion_arg: bool,
     no_qualify_to_where_arg: bool,
@@ -553,10 +551,6 @@ fn parse_non_interactive_args(args: &[String]) -> NonInteractiveArgs {
         debug_arg: args
             .iter()
             .any(|arg| arg == "--debug" || arg == "--debug-trace"),
-
-        no_where_expansion_arg: args.iter().any(|arg| arg == "--no-where-expansion"),
-
-        no_group_by_expansion_arg: args.iter().any(|arg| arg == "--no-group-by-expansion"),
 
         no_having_expansion_arg: args.iter().any(|arg| arg == "--no-having-expansion"),
 
@@ -935,8 +929,6 @@ fn handle_execute_statement(
         false, // case_insensitive
         false, // auto_hide_empty
         false, // no_expression_lifter
-        false, // no_where_expansion
-        false, // no_group_by_expansion
         false, // no_having_expansion
         false, // no_order_by_expansion
         false, // no_qualify_to_where
@@ -1641,8 +1633,6 @@ fn handle_non_interactive_query(
         table_style,
         styled: parsed_args.styled_arg,
         style_file: parsed_args.style_file_arg.clone(),
-        no_where_expansion: parsed_args.no_where_expansion_arg,
-        no_group_by_expansion: parsed_args.no_group_by_expansion_arg,
         no_having_expansion: parsed_args.no_having_expansion_arg,
         no_order_by_expansion: parsed_args.no_order_by_expansion_arg,
         no_qualify_to_where: parsed_args.no_qualify_to_where_arg,

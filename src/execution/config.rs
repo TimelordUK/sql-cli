@@ -87,8 +87,6 @@ impl ExecutionConfig {
     /// Disable all preprocessing transformers
     pub fn without_preprocessing(mut self) -> Self {
         self.transformer_config.enable_expression_lifter = false;
-        self.transformer_config.enable_where_expansion = false;
-        self.transformer_config.enable_group_by_expansion = false;
         self.transformer_config.enable_having_expansion = false;
         self.transformer_config.enable_qualify_to_where = false;
         self.transformer_config.enable_cte_hoister = false;
@@ -103,8 +101,6 @@ impl ExecutionConfig {
         case_insensitive: bool,
         auto_hide_empty: bool,
         no_expression_lifter: bool,
-        no_where_expansion: bool,
-        no_group_by_expansion: bool,
         no_having_expansion: bool,
         no_order_by_expansion: bool,
         no_qualify_to_where: bool,
@@ -120,8 +116,6 @@ impl ExecutionConfig {
             transformer_config: TransformerConfig {
                 enable_pivot_expander: true, // Always enabled
                 enable_expression_lifter: !no_expression_lifter,
-                enable_where_expansion: !no_where_expansion,
-                enable_group_by_expansion: !no_group_by_expansion,
                 enable_having_expansion: !no_having_expansion,
                 enable_order_by_expansion: !no_order_by_expansion,
                 enable_qualify_to_where: !no_qualify_to_where,
@@ -151,8 +145,6 @@ mod tests {
 
         // All transformers enabled by default
         assert!(config.transformer_config.enable_expression_lifter);
-        assert!(config.transformer_config.enable_where_expansion);
-        assert!(config.transformer_config.enable_group_by_expansion);
         assert!(config.transformer_config.enable_having_expansion);
         assert!(config.transformer_config.enable_qualify_to_where);
         assert!(config.transformer_config.enable_cte_hoister);
@@ -178,8 +170,6 @@ mod tests {
         let config = ExecutionConfig::new().without_preprocessing();
 
         assert!(!config.transformer_config.enable_expression_lifter);
-        assert!(!config.transformer_config.enable_where_expansion);
-        assert!(!config.transformer_config.enable_group_by_expansion);
         assert!(!config.transformer_config.enable_having_expansion);
         assert!(!config.transformer_config.enable_qualify_to_where);
         assert!(!config.transformer_config.enable_cte_hoister);
@@ -194,8 +184,6 @@ mod tests {
             false, // case_insensitive
             false, // auto_hide_empty
             true,  // no_expression_lifter
-            true,  // no_where_expansion
-            true,  // no_group_by_expansion
             true,  // no_having_expansion
             true,  // no_order_by_expansion
             true,  // no_qualify_to_where
@@ -208,8 +196,6 @@ mod tests {
         assert!(!config.show_sql_transformations);
         assert!(!config.case_insensitive);
         assert!(!config.transformer_config.enable_expression_lifter);
-        assert!(!config.transformer_config.enable_where_expansion);
-        assert!(!config.transformer_config.enable_group_by_expansion);
         assert!(!config.transformer_config.enable_having_expansion);
         assert!(!config.transformer_config.enable_qualify_to_where);
         assert!(!config.transformer_config.enable_cte_hoister);
@@ -224,8 +210,6 @@ mod tests {
             true,  // case_insensitive
             true,  // auto_hide_empty
             false, // no_expression_lifter
-            false, // no_where_expansion
-            false, // no_group_by_expansion
             false, // no_having_expansion
             false, // no_order_by_expansion
             false, // no_qualify_to_where
@@ -240,8 +224,6 @@ mod tests {
         assert!(config.auto_hide_empty);
         assert!(config.debug_trace);
         assert!(config.transformer_config.enable_expression_lifter);
-        assert!(config.transformer_config.enable_where_expansion);
-        assert!(config.transformer_config.enable_group_by_expansion);
         assert!(config.transformer_config.enable_having_expansion);
         assert!(config.transformer_config.enable_qualify_to_where);
         assert!(config.transformer_config.enable_cte_hoister);
@@ -253,8 +235,6 @@ mod tests {
         let custom_transformer = TransformerConfig {
             enable_pivot_expander: true,
             enable_expression_lifter: true,
-            enable_where_expansion: false,
-            enable_group_by_expansion: true,
             enable_having_expansion: false,
             enable_order_by_expansion: true,
             enable_qualify_to_where: false,
@@ -266,8 +246,6 @@ mod tests {
         let config = ExecutionConfig::new().with_transformer_config(custom_transformer.clone());
 
         assert!(config.transformer_config.enable_expression_lifter);
-        assert!(!config.transformer_config.enable_where_expansion);
-        assert!(config.transformer_config.enable_group_by_expansion);
         assert!(!config.transformer_config.enable_having_expansion);
         assert!(!config.transformer_config.enable_qualify_to_where);
         assert!(config.transformer_config.enable_cte_hoister);

@@ -26,29 +26,13 @@ SQL CLI provides powerful debugging tools to understand how queries are transfor
 
 **Example:**
 ```bash
-./target/release/sql-cli -q "SELECT sales_amount * 1.1 AS adj FROM sales WHERE adj > 20000" \
-    -d data/sales_data.csv \
-    --show-transformations
+./target/release/sql-cli data/sales_data.csv --show-transformations \
+    -q "SELECT region, COUNT(*) AS n FROM sales_data GROUP BY region HAVING COUNT(*) > 2"
 ```
 
-**Output:**
-```
-╔════════════════════════════════════════════════════════════════╗
-║ Transformer: WhereAliasExpander                                  ║
-╠════════════════════════════════════════════════════════════════╣
-║ BEFORE:                                                        ║
-╠════════════════════════════════════════════════════════════════╣
-  SELECT sales_amount * 1.1 AS adjusted
-  FROM sales
-  WHERE adjusted > 20000
-╠════════════════════════════════════════════════════════════════╣
-║ AFTER:                                                         ║
-╠════════════════════════════════════════════════════════════════╣
-  SELECT sales_amount * 1.1 AS adjusted
-  FROM sales
-  WHERE sales_amount * 1.1 > 20000
-╚════════════════════════════════════════════════════════════════╝
-```
+**Output:** each transformer that changed the query, with the SQL before and
+after it. SELECT aliases in WHERE and GROUP BY are resolved later, by the engine,
+so they do not appear here.
 
 **When to use:**
 - ✅ Understanding what transformers are doing
@@ -119,7 +103,6 @@ SQL CLI provides powerful debugging tools to understand how queries are transfor
 # Step 3: Isolate which transformer is causing the issue
 ./target/release/sql-cli -q "YOUR_QUERY" -d data.csv --show-transformations \
     --no-expression-lifter \
-    --no-where-expansion \
     # ... disable one at a time
 ```
 
@@ -151,7 +134,7 @@ SQL CLI provides powerful debugging tools to understand how queries are transfor
 
 # Disable transformers one by one to isolate
 ./target/release/sql-cli -q "COMPLEX_QUERY" -d data.csv --show-transformations --no-expression-lifter
-./target/release/sql-cli -q "COMPLEX_QUERY" -d data.csv --show-transformations --no-where-expansion
+./target/release/sql-cli -q "COMPLEX_QUERY" -d data.csv --show-transformations --no-having-expansion
 
 # Check transformer order in pipeline (docs/PREPROCESSOR_TRANSFORMERS.md)
 ```
@@ -163,11 +146,9 @@ SQL CLI provides powerful debugging tools to understand how queries are transfor
 Transformers run in this order (see pipeline.rs):
 
 1. **ExpressionLifter** - Lifts complex expressions to CTEs
-2. **WhereAliasExpander** - Expands aliases in WHERE
-3. **GroupByAliasExpander** - Expands aliases in GROUP BY
-4. **HavingAliasTransformer** - Auto-aliases aggregates in HAVING
-5. **CTEHoister** - Hoists nested CTEs
-6. **InOperatorLifter** - Optimizes IN lists
+2. **HavingAliasTransformer** - Auto-aliases aggregates in HAVING
+3. **CTEHoister** - Hoists nested CTEs
+4. **InOperatorLifter** - Optimizes IN lists
 
 **Order matters!** ExpressionLifter must run before CTEHoister because it creates CTEs.
 
@@ -243,12 +224,6 @@ Sometimes you need to isolate which transformer is causing an issue:
 # Disable expression lifter
 --no-expression-lifter
 
-# Disable WHERE expansion
---no-where-expansion
-
-# Disable GROUP BY expansion
---no-group-by-expansion
-
 # Disable HAVING auto-aliasing
 --no-having-expansion
 
@@ -260,20 +235,9 @@ Sometimes you need to isolate which transformer is causing an issue:
 
 # Disable all (useful for baseline testing)
 --no-expression-lifter \
---no-where-expansion \
---no-group-by-expansion \
 --no-having-expansion \
 --no-cte-hoister \
 --no-in-lifter
-```
-
-**Example:**
-```bash
-# Test query without WHERE expansion
-./target/release/sql-cli -q "SELECT sales_amount * 1.1 AS adj FROM sales WHERE adj > 15000" \
-    -d data/sales_data.csv \
-    --no-where-expansion
-# Should fail with "Column 'adj' not found"
 ```
 
 ---
@@ -398,7 +362,7 @@ The transformation output goes to `stderr`, so it won't interfere with automated
 | See what transformers did | `--show-transformations` | See SQL before/after each step |
 | Debug parser | `--query-plan` | See raw AST |
 | Pipeline stats | `--show-preprocessing` | See timing/stats |
-| Disable specific transformer | `--no-where-expansion` etc. | Test without a transformer |
+| Disable specific transformer | `--no-having-expansion` etc. | Test without a transformer |
 | Production query | (no flags) | No overhead |
 
 **The `--show-transformations` flag is your best friend when working with transformers!**

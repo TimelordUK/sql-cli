@@ -13,6 +13,7 @@ use crate::data::datatable::{DataColumn, DataRow, DataTable, DataValue};
 use crate::data::group_by_expressions::GroupByExpressions;
 use crate::data::hash_join::HashJoinExecutor;
 use crate::data::row_expanders::RowExpanderRegistry;
+use crate::data::select_aliases::resolve_select_aliases;
 use crate::data::subquery_executor::SubqueryExecutor;
 use crate::data::temp_table_registry::TempTableRegistry;
 use crate::data::where_predicate::reject_unlifted_windows;
@@ -1585,6 +1586,7 @@ impl QueryEngine {
         plan: &mut ExecutionPlanBuilder,
         exec_context: Option<&ExecutionContext>,
     ) -> Result<DataView> {
+        let statement = resolve_select_aliases(statement, &table);
         debug!(
             "QueryEngine::build_view - select_items: {:?}",
             statement.select_items

@@ -7,8 +7,6 @@
 --
 -- All these transformations are ENABLED BY DEFAULT (opt-out via flags):
 --   --no-expression-lifter    Disable expression lifting
---   --no-where-expansion      Disable WHERE alias expansion
---   --no-group-by-expansion   Disable GROUP BY alias expansion
 --   --no-having-expansion     Disable HAVING auto-aliasing
 --   --no-cte-hoister          Disable CTE hoisting
 --   --no-in-lifter            Disable IN operator optimization
@@ -224,7 +222,7 @@ GO
 --
 -- To disable specific transformers:
 --   ./target/release/sql-cli -f examples/expander_rewriters.sql --no-expression-lifter
---   ./target/release/sql-cli -f examples/expander_rewriters.sql --no-where-expansion
+--   ./target/release/sql-cli -f examples/expander_rewriters.sql --no-having-expansion
 --
 -- To test in single query mode (-q):
 --   ./target/release/sql-cli -q "SELECT amount * 1.1 AS adj FROM sales WHERE adj > 1000" -d data/sales_data.csv
