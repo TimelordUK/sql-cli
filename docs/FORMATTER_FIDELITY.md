@@ -21,12 +21,27 @@ different query, which is worse because nothing tells you.
 Two things this cannot see: what the parser discards before the AST exists
 ([P71](SQL_PARITY.md#p71)), and noise that parses back to the same AST (F13).
 
-## Where it stood on 2026-12-26
+## The formatter checks itself
+
+`-F` parses its own output and compares it with the original (`format_checked`
+in `ast_formatter.rs`). If they differ, it prints an error and exits non-zero,
+and the nvim plugin leaves the buffer alone. So an open finding below means **a
+query is refused**, never that it is silently changed. CTE extraction (F2) does
+not go through this check.
+
+Accepted as style: comment layout, the case of a generator's name, and the
+layout of a JSON request body.
+
+## Where it stands
 
 | Queries | Keeps | Changed | Broken | Does not parse |
 |---|---|---|---|---|
-| Parity corpus | 216 | 36 | 11 | 4 |
-| Examples | 1074 | 158 | 35 | 8 |
+| Parity corpus, 2026-12-26 | 216 | 36 | 11 | 4 |
+| Parity corpus, 2026-12-27 | 253 | 0 | 10 | 4 |
+| Examples, 2026-12-26 | 1074 | 158 | 35 | 8 |
+| Examples, 2026-12-27 | 1232 | 0 | 35 | 8 |
+
+This counts what the formatter writes, before its self-check refuses it.
 
 A further 164 example queries format without `--preserve-comments` and are
 refused with it. The nvim plugin always passes that flag.
@@ -45,18 +60,19 @@ refused with it. The nvim plugin always passes that flag.
 |---|---|---|
 | F1 | A comment inside a query is refused | refused |
 | F2 | Extracting a CTE drops most of its clauses | changed |
-| F3 | `UNION`, `INTERSECT`, `EXCEPT` and everything after them are dropped | changed |
-| F4 | Brackets are dropped | changed |
-| F5 | A plain table's alias is dropped | changed |
-| F6 | `QUALIFY` is dropped | changed |
-| F7 | `PIVOT` after `FROM` is dropped | changed |
-| F8 | `x.*` becomes `*` | changed |
-| F9 | `DELIMITER` is dropped from a WEB CTE | changed |
-| F10 | Quotes are lost: `'it''s'`, `AS "Total Sales"`, `"my table"`, and quoted names in `EXCLUDE`, `PARTITION BY` and before a method | broken or changed |
-| F11 | Forms written wrongly: `CAST`, `TRY_CAST`, `UNNEST`, tuple `IN`, an aliased derived table in a JOIN, `DateTime()` | broken or changed |
-| F12 | JSON request bodies are re-indented and their keys sorted | changed (same JSON) |
-| F13 | Noise: `COUNT('*')`, `AS expr_1`, default window frames written out, a blank line after `SELECT` under a `WITH` | same query |
+| ~~F3~~ | `UNION`, `INTERSECT`, `EXCEPT` and everything after them are dropped | ✅ fixed 2026-12-27 |
+| ~~F4~~ | Brackets are dropped | ✅ fixed 2026-12-27 |
+| ~~F5~~ | A plain table's alias is dropped | ✅ fixed 2026-12-27 |
+| ~~F6~~ | `QUALIFY` is dropped | ✅ fixed 2026-12-27 |
+| ~~F7~~ | `PIVOT` after `FROM` is dropped | ✅ fixed 2026-12-27 |
+| ~~F8~~ | `x.*` becomes `*` | ✅ fixed 2026-12-27 |
+| ~~F9~~ | `DELIMITER` is dropped from a WEB CTE | ✅ fixed 2026-12-27 |
+| F10 | Quotes are lost: `'it''s'`, `AS "Total Sales"`, `"my table"`, and quoted names in `EXCLUDE`, `PARTITION BY` and before a method | refused |
+| F11 | Forms written wrongly: `CAST`, `TRY_CAST`, `UNNEST`, tuple `IN`, an aliased derived table in a JOIN, `DateTime()` | refused |
+| F12 | JSON request bodies are re-indented and their keys sorted | same JSON |
+| F13 | Noise: `COUNT('*')`, `a \|\| b` written as `TEXTJOIN('', 1, a, b)`, `AS expr_1`, default window frames written out, a blank line after `SELECT` under a `WITH` | same query |
 | F14 | Scripts with several statements or `GO` are refused | refused |
+| F15 | With `--preserve-comments` the lexer has its own keyword table, so some queries are refused only there | refused |
 
 ### F1 — Comments inside a query
 `docs/COMMENT_PRESERVATION_COMPLETE.md` covers phases 1–4: comments before a
@@ -81,14 +97,8 @@ JOIN, GROUP BY, HAVING, ORDER BY, OFFSET, DISTINCT, set operations, derived
 tables, table functions, aliases, column prefixes, a CTE column list and
 `DELIMITER` all vanish. Keeping `LIMIT` but not `ORDER BY` returns different rows.
 
-**Suggested fix.** Delete this writer and call the AST formatter, once F3–F11
-are done, so that the fixes are made in one place.
-
-### F4 — Brackets
-`BinaryOp` and `Not` write their operands without checking precedence:
-`(a = 1 OR b = 2) AND c = 3` comes out as `a = 1 OR b = 2 AND c = 3`, and
-`NOT (a OR b)` as `NOT a OR b`. Fix by precedence, not by bracketing everything,
-or every query fills with brackets.
+**Suggested fix.** Delete this writer and call the AST formatter, with its
+self-check.
 
 ### F11 — No fallback
 The last arm of `format_expression` prints Rust debug text for any variant it
@@ -97,14 +107,25 @@ does not know. Remove it, so that a new variant is a compile error.
 ### F12 — JSON bodies: decide first
 Indenting the body looks deliberate, and the server gets the same JSON. Sorting
 the keys probably was not intended. Either keep the indenting and preserve key
-order, or leave the body as written.
+order, or leave the body as written. Numbers too long for a 64-bit float also
+lose digits, which the self-check does not see.
+
+### F15 — Two keyword tables
+`next_token_skip_comments` and `next_token_with_comments` in `lexer.rs` each
+decide what is a keyword. `DATETIME` is one only in the first, `RANGE` only in
+the second, and the second also takes `ORDER` and `GROUP` without `BY`, so
+`SELECT group FROM t` is refused there. `RANGE` window frames were refused too
+until 2026-12-27, which meant a formatted window query could not be formatted
+again.
+
+**Suggested fix.** One keyword function for both, together with F1's parser half.
 
 ## Order
 
-1. F1, plugin half: leave the text alone when `-F` fails.
-2. F3, F5, F6, F7, F8, F9: clauses present in the AST and never written.
-3. F4.
-4. F10 and F11.
-5. F2: move extraction onto the AST formatter.
-6. F1, parser half: comments anywhere.
-7. F12 (after the decision), F13, F14.
+Parity work comes first (agreed 2026-12-27). What is left here fails visibly,
+except F2.
+
+1. F2: move extraction onto the AST formatter. The only silent one left.
+2. F10 and F11.
+3. F1, parser half, and F15: comments anywhere, one keyword table.
+4. F12 (after the decision), F13, F14.

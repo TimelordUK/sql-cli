@@ -1631,6 +1631,11 @@ impl Parser {
                 self.advance();
                 FrameUnit::Range
             }
+            // The comment-preserving lexer has a keyword token for it (F15)
+            Token::Range => {
+                self.advance();
+                FrameUnit::Range
+            }
             _ => return Ok(None), // No window frame specified
         };
 
