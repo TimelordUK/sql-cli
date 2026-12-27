@@ -1,5 +1,6 @@
 -- SQL CLI Formatter Module
--- SQL query formatting using AST and fallback formatters
+-- SQL query formatting using the CLI's AST formatter. There is no text-based
+-- fallback: without a parse it can only guess, and guessing changed queries.
 
 local M = {}
 local utils = require('sql-cli.utils')
@@ -59,11 +60,11 @@ function M.format_query_at_cursor(config, state)
   end
 
   -- Format the query
-  local formatted = M.format_sql(query, config)
+  local formatted, err = M.format_sql(query, config)
 
-  -- Handle empty or nil result
-  if not formatted or formatted == "" then
-    vim.notify("Formatting failed - no result", vim.log.levels.WARN)
+  -- On failure leave the buffer exactly as it was
+  if not formatted then
+    vim.notify("Query not formatted, left unchanged: " .. err, vim.log.levels.WARN)
     return
   end
 
@@ -78,7 +79,12 @@ function M.format_query_at_cursor(config, state)
 
   -- Add terminator back if it was present
   if terminator == ";" then
-    new_lines[#new_lines] = new_lines[#new_lines] .. ";"
+    if new_lines[#new_lines]:find("--", 1, true) then
+      -- On the same line, the comment would swallow the terminator
+      table.insert(new_lines, ";")
+    else
+      new_lines[#new_lines] = new_lines[#new_lines] .. ";"
+    end
   elseif terminator == "GO" then
     table.insert(new_lines, "GO")
   end
@@ -92,14 +98,11 @@ function M.format_query_at_cursor(config, state)
   vim.notify("Query formatted", vim.log.levels.INFO)
 end
 
--- SQL Formatter function using AST-based formatter
+-- Format with the CLI. Returns the formatted SQL, or nil and the reason.
 function M.format_sql(query, config)
-  -- Use the sql-cli AST formatter for accurate formatting
   local command, err = utils.get_command_path(config.command)
-
   if not command then
-    vim.notify(err .. ", using fallback formatter", vim.log.levels.WARN)
-    return M.format_sql_simple(query)
+    return nil, err
   end
 
   -- Build format command with options
@@ -119,106 +122,17 @@ function M.format_sql(query, config)
     table.insert(format_cmd, "--tabs")
   end
 
-  -- Execute formatter using vim.fn.systemlist for better handling
-  local cmd_str = table.concat(format_cmd, " ")
-  local result = vim.fn.system(cmd_str, query)
+  -- A list, not a string, so that a path containing spaces works
+  local result = vim.trim(vim.fn.system(format_cmd, query))
 
-  -- Check for errors or empty result
-  if vim.v.shell_error ~= 0 or not result or result == "" or result:match("^%s*$") then
-    -- Check what went wrong
-    if vim.v.shell_error ~= 0 then
-      vim.notify("Formatter error (code " .. vim.v.shell_error .. "), using fallback", vim.log.levels.WARN)
-    elseif not result or result == "" then
-      vim.notify("Formatter returned empty result, using fallback", vim.log.levels.WARN)
-    end
-    -- Fall back to simple formatting if AST formatter fails
-    return M.format_sql_simple(query)
+  if vim.v.shell_error ~= 0 then
+    return nil, result ~= "" and result or ("sql-cli exited with code " .. vim.v.shell_error)
   end
-
-  -- Trim trailing newlines but preserve the formatted content
-  result = result:gsub("%s+$", "")
-
-  -- Final check - make sure we have content
-  if not result or result == "" then
-    vim.notify("Formatter result was empty after trimming, using fallback", vim.log.levels.WARN)
-    return M.format_sql_simple(query)
+  if result == "" then
+    return nil, "sql-cli returned nothing"
   end
 
   return result
-end
-
--- Simple fallback formatter (original regex-based)
-function M.format_sql_simple(query)
-  -- Separate comment lines from SQL to preserve them
-  local lines = vim.split(query, "\n")
-  local comment_lines = {}
-  local sql_lines = {}
-
-  for _, line in ipairs(lines) do
-    if line:match("^%s*%-%-") then
-      -- Preserve comment lines as-is
-      table.insert(comment_lines, line)
-    else
-      table.insert(sql_lines, line)
-    end
-  end
-
-  -- Join SQL lines and normalize whitespace
-  local sql = table.concat(sql_lines, " ")
-  sql = sql:gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
-
-  -- Put major clauses on new lines
-  sql = sql:gsub("%s+([Ww][Ii][Tt][Hh])%s+", "\nWITH ")
-  sql = sql:gsub("%s+([Ss][Ee][Ll][Ee][Cc][Tt])%s+", "\nSELECT ")
-  sql = sql:gsub("%s+([Ff][Rr][Oo][Mm])%s+", "\nFROM ")
-  sql = sql:gsub("%s+([Ww][Hh][Ee][Rr][Ee])%s+", "\nWHERE ")
-  sql = sql:gsub("%s+([Gg][Rr][Oo][Uu][Pp]%s+[Bb][Yy])%s+", "\nGROUP BY ")
-  sql = sql:gsub("%s+([Hh][Aa][Vv][Ii][Nn][Gg])%s+", "\nHAVING ")
-  sql = sql:gsub("%s+([Oo][Rr][Dd][Ee][Rr]%s+[Bb][Yy])%s+", "\nORDER BY ")
-  sql = sql:gsub("%s+([Ll][Ii][Mm][Ii][Tt])%s+", "\nLIMIT ")
-  sql = sql:gsub("%s+([Oo][Ff][Ff][Ss][Ee][Tt])%s+", "\nOFFSET ")
-
-  -- Handle JOIN clauses (must be before single JOIN to avoid breaking compound joins)
-  sql = sql:gsub("%s+([Ff][Uu][Ll][Ll]%s+[Oo][Uu][Tt][Ee][Rr]%s+[Jj][Oo][Ii][Nn])%s+", "\nFULL OUTER JOIN ")
-  sql = sql:gsub("%s+([Ll][Ee][Ff][Tt]%s+[Jj][Oo][Ii][Nn])%s+", "\nLEFT JOIN ")
-  sql = sql:gsub("%s+([Rr][Ii][Gg][Hh][Tt]%s+[Jj][Oo][Ii][Nn])%s+", "\nRIGHT JOIN ")
-  sql = sql:gsub("%s+([Ii][Nn][Nn][Ee][Rr]%s+[Jj][Oo][Ii][Nn])%s+", "\nINNER JOIN ")
-  sql = sql:gsub("%s+([Cc][Rr][Oo][Ss][Ss]%s+[Jj][Oo][Ii][Nn])%s+", "\nCROSS JOIN ")
-  -- Only convert standalone JOIN if it wasn't already part of a compound JOIN
-  sql = sql:gsub("([^%w])([Jj][Oo][Ii][Nn])%s+", "%1\nJOIN ")
-
-  -- Indent ON clauses for JOINs
-  sql = sql:gsub("%s+([Oo][Nn])%s+", "\n    ON ")
-
-  -- Handle AND/OR in WHERE clause with proper indentation
-  sql = sql:gsub("%s+([Aa][Nn][Dd])%s+", "\n    AND ")
-  sql = sql:gsub("%s+([Oo][Rr])%s+", "\n    OR ")
-
-  -- Handle CASE statements
-  sql = sql:gsub("%s+([Cc][Aa][Ss][Ee])%s+", "\n    CASE ")
-  sql = sql:gsub("%s+([Ww][Hh][Ee][Nn])%s+", "\n        WHEN ")
-  sql = sql:gsub("%s+([Tt][Hh][Ee][Nn])%s+", " THEN ")
-  sql = sql:gsub("%s+([Ee][Ll][Ss][Ee])%s+", "\n        ELSE ")
-  sql = sql:gsub("%s+([Ee][Nn][Dd])%s+", "\n    END ")
-
-  -- Clean up any double newlines
-  sql = sql:gsub("\n\n+", "\n")
-
-  -- Remove trailing semicolon or GO for reformatting
-  sql = sql:gsub(";%s*$", "")
-  sql = sql:gsub("%s+[Gg][Oo]%s*$", "")
-
-  -- Trim final whitespace
-  sql = sql:gsub("^%s+", ""):gsub("%s+$", "")
-
-  -- Reassemble: comments first, then formatted SQL
-  local result_lines = {}
-  for _, comment in ipairs(comment_lines) do
-    table.insert(result_lines, comment)
-  end
-  table.insert(result_lines, sql)
-
-  return table.concat(result_lines, "\n")
 end
 
 -- Test the formatter directly (for debugging)
@@ -226,11 +140,11 @@ function M.test_formatter(config)
   local test_query = "SELECT a, b FROM table WHERE x = 1"
   vim.notify("Testing formatter with: " .. test_query, vim.log.levels.INFO)
 
-  local result = M.format_sql(test_query, config)
+  local result, err = M.format_sql(test_query, config)
   if result then
     vim.notify("Result: " .. result, vim.log.levels.INFO)
   else
-    vim.notify("Formatter returned nil", vim.log.levels.ERROR)
+    vim.notify("Formatter failed: " .. err, vim.log.levels.ERROR)
   end
 end
 

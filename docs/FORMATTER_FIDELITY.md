@@ -37,14 +37,13 @@ refused with it. The nvim plugin always passes that flag.
 |---|---|
 | `src/sql/parser/ast_formatter.rs` | `-F`, the nvim plugin, `--show-transformations` |
 | `format_select_statement` in `src/analysis/mod.rs` | `--extract-cte`, `--query-at-position` |
-| `format_sql_simple` in `nvim-plugin/lua/sql-cli/formatter.lua` | the plugin, whenever `-F` fails |
 | `src/sql/parser/formatter.rs` | TUI debug and history views; display only, not surveyed |
 
 ## Findings
 
 | # | What happens | Result |
 |---|---|---|
-| F1 | A comment inside a query is refused, and the plugin's fallback then damages it | changed |
+| F1 | A comment inside a query is refused | refused |
 | F2 | Extracting a CTE drops most of its clauses | changed |
 | F3 | `UNION`, `INTERSECT`, `EXCEPT` and everything after them are dropped | changed |
 | F4 | Brackets are dropped | changed |
@@ -66,16 +65,15 @@ statement and at its end. Phase 5, comments inside it, was never built.
 and the formatter never reads them. Anywhere else, the comment token reaches
 the grammar, which stops there.
 
-The plugin then falls back to `format_sql_simple`, which works on text:
-- `SELECT a, -- first⏎ b` becomes `SELECT a, -- first b`. `b` is now a comment.
-- `'x  and  y'` is split over two lines inside the string.
-- Whole-line comments move to the top, away from what they describe.
+**Plugin half: fixed.** The plugin used to fall back to a text-based formatter,
+which turned `SELECT a, -- first⏎ b` into `SELECT a, -- first b` and rewrote text
+inside strings. It now leaves the buffer alone and shows the reason. Tested by
+`tests/python_tests/test_nvim_formatter.py`, which needs `nvim`.
 
-**Suggested fix.** First, make the plugin leave the text alone when `-F` fails;
-that is small and stops the damage. Then keep comments out of the grammar
-entirely: let `advance()` set comments aside, and attach them to the node being
-built. Teaching each parse function to expect a comment token would mean
-changing all of them, and missing one means a refused query.
+**Parser half: open.** Keep comments out of the grammar entirely: let
+`advance()` set them aside, and attach them to the node being built. Teaching
+each parse function to expect a comment token would mean changing all of them,
+and missing one means a refused query.
 
 ### F2 — CTE extraction
 `--extract-cte` writes only the select list, a table name, `WHERE` and `LIMIT`.
