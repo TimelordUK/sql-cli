@@ -81,16 +81,17 @@ require('sql-cli').setup({
 })
 ```
 
-### Problem: Fallback formatter is used instead of AST formatter
+### Problem: "Query not formatted, left unchanged"
 
-If you see the message "sql-cli not found, using fallback formatter":
+The query could not be formatted, so the buffer was not touched. The message
+gives the reason:
 
-1. Install sql-cli in your PATH:
-   ```bash
-   cargo install --path /path/to/sql-cli
-   ```
-
-2. Or use the full path in config (see step 4 above)
+- **"sql-cli not found"**: install it with
+  `cargo install --path /path/to/sql-cli`, or use the full path in config
+  (see step 4 above).
+- **A parse error**: the formatter could not read the query. Comments *inside* a
+  query (rather than before it or at its end) are not supported yet, and are
+  reported this way. See F1 in `docs/FORMATTER_FIDELITY.md`.
 
 ## Other Common Issues
 
