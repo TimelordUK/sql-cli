@@ -315,6 +315,18 @@ impl<'a> AstFormatter<'a> {
             .unwrap();
         }
 
+        // Set operations come before the ORDER BY and LIMIT, which apply to them all
+        for (operation, right) in &stmt.set_operations {
+            let keyword = match operation {
+                SetOperation::UnionAll => "UNION ALL",
+                SetOperation::Union => "UNION",
+                SetOperation::Intersect => "INTERSECT",
+                SetOperation::Except => "EXCEPT",
+            };
+            write!(&mut result, "\n{}{}\n", indent, self.keyword(keyword)).unwrap();
+            result.push_str(&self.format_select(right, indent_level));
+        }
+
         // ORDER BY clause
         if let Some(ref order_by) = stmt.order_by {
             writeln!(&mut result).unwrap();
@@ -353,18 +365,6 @@ impl<'a> AstFormatter<'a> {
                 offset
             )
             .unwrap();
-        }
-
-        // Set operations. Each right-hand side holds the ones that follow it.
-        for (operation, right) in &stmt.set_operations {
-            let keyword = match operation {
-                SetOperation::UnionAll => "UNION ALL",
-                SetOperation::Union => "UNION",
-                SetOperation::Intersect => "INTERSECT",
-                SetOperation::Except => "EXCEPT",
-            };
-            write!(&mut result, "\n{}{}\n", indent, self.keyword(keyword)).unwrap();
-            result.push_str(&self.format_select(right, indent_level));
         }
 
         // Emit trailing comment if present

@@ -272,3 +272,10 @@ sql = "SELECT id, score FROM null_edges ORDER BY score NULLS FIRST, id LIMIT 3"
 # NULLS clause *and* the clause must reorder. Expected exactly ids 3, 10, 11 —
 # all NULL-scored, so a dropped clause returns a visibly different set rather
 # than a subtly different order.
+
+# OFFSET without LIMIT is ignored (P79).
+[[case]]
+id = "offset_without_limit"
+data = "null_edges.csv"
+sql = "SELECT id FROM null_edges ORDER BY id OFFSET 3"
+expect = "DIFFER"

@@ -17,8 +17,8 @@ SELECT id, a, b FROM test_simple_math WHERE id = 20;
 GO
 
 -- Test 3: UNION ALL with ORDER BY on result
--- Note: This tests that ORDER BY in individual queries works
-SELECT id FROM test_simple_math WHERE id < 3 ORDER BY id DESC
+-- Note: ORDER BY goes after the last SELECT and sorts the combined rows
+SELECT id FROM test_simple_math WHERE id < 3
 UNION ALL
-SELECT id FROM test_simple_math WHERE id > 18 ORDER BY id ASC;
+SELECT id FROM test_simple_math WHERE id > 18 ORDER BY id DESC;
 GO

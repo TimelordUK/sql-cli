@@ -1173,6 +1173,16 @@ impl QueryEngine {
         exec_context: &mut ExecutionContext,
     ) -> Result<DataView> {
         let set_operations = std::mem::take(&mut statement.set_operations);
+        // With a UNION these apply to the combined rows, not to the first SELECT
+        let (order_by, limit, offset) = if set_operations.is_empty() {
+            (None, None, None)
+        } else {
+            (
+                statement.order_by.take(),
+                statement.limit.take(),
+                statement.offset.take(),
+            )
+        };
 
         // First, process any CTEs that aren't already in the context
         for cte in &statement.ctes {
@@ -1535,11 +1545,17 @@ impl QueryEngine {
         if set_operations.is_empty() {
             return Ok(view);
         }
-        self.apply_set_operations(view, set_operations, &table, cte_context, plan)
+        let (view, other_names) =
+            self.apply_set_operations(view, set_operations, &table, cte_context, plan)?;
+        let order_by = order_by
+            .map(|items| Self::order_by_combined_columns(items, &view, &other_names))
+            .transpose()?;
+        self.apply_order_and_limit(view, order_by.as_deref(), limit, offset, plan, None)
     }
 
     /// Combine `view`, the first SELECT, with the ones after it (UNION ALL, UNION,
-    /// INTERSECT, EXCEPT). `table` is the loaded file.
+    /// INTERSECT, EXCEPT), strictly left to right. `table` is the loaded file.
+    /// Also returns the column names each later SELECT used.
     fn apply_set_operations(
         &self,
         view: DataView,
@@ -1547,7 +1563,8 @@ impl QueryEngine {
         table: &Arc<DataTable>,
         cte_context: &mut HashMap<String, Arc<DataView>>,
         plan: &mut ExecutionPlanBuilder,
-    ) -> Result<DataView> {
+    ) -> Result<(DataView, Vec<Vec<String>>)> {
+        let mut other_names = Vec::new();
         let operation_count = operations.len();
         plan.begin_step(
             StepType::SetOperation,
@@ -1559,9 +1576,6 @@ impl QueryEngine {
         let mut combined_table = self.materialize_view(view)?;
         let first_columns = combined_table.column_names();
         let first_column_count = first_columns.len();
-
-        // Track if any operation requires deduplication
-        let mut needs_deduplication = false;
 
         // Process each set operation
         for (idx, (operation, next_statement)) in operations.into_iter().enumerate() {
@@ -1625,13 +1639,17 @@ impl QueryEngine {
                     ));
                 }
                 SetOperation::Union => {
-                    // UNION: Concatenate all rows first, deduplicate at the end
+                    // UNION: concatenate, then deduplicate before the next
+                    // operation, as a later UNION ALL may add duplicates back
                     for row in next_table.rows.iter() {
                         combined_table.add_row(row.clone());
                     }
-                    needs_deduplication = true;
+                    let mut seen = std::collections::HashSet::new();
+                    combined_table
+                        .rows
+                        .retain(|r| seen.insert(format!("{:?}", r.values)));
                     plan.add_detail(format!(
-                        "Combined: {} rows (deduplication pending)",
+                        "Result: {} rows (deduplicated)",
                         combined_table.row_count()
                     ));
                 }
@@ -1693,6 +1711,7 @@ impl QueryEngine {
             ));
             plan.set_rows_out(combined_table.row_count());
             plan.end_step();
+            other_names.push(next_columns);
         }
 
         plan.set_rows_out(combined_table.row_count());
@@ -1703,31 +1722,42 @@ impl QueryEngine {
         ));
         plan.end_step();
 
-        // Create a new view from the combined table
-        let mut view = DataView::new(Arc::new(combined_table));
+        Ok((DataView::new(Arc::new(combined_table)), other_names))
+    }
 
-        // Apply deduplication if any UNION (not UNION ALL) operation was used
-        if needs_deduplication {
-            plan.begin_step(
-                StepType::Distinct,
-                "UNION deduplication - remove duplicate rows".to_string(),
-            );
-            plan.set_rows_in(view.row_count());
-            plan.add_detail(format!("Input: {} rows", view.row_count()));
-
-            let distinct_start = Instant::now();
-            view = self.apply_distinct(view)?;
-
-            plan.set_rows_out(view.row_count());
-            plan.add_detail(format!("Output: {} unique rows", view.row_count()));
-            plan.add_detail(format!(
-                "Deduplication time: {:.3}ms",
-                distinct_start.elapsed().as_secs_f64() * 1000.0
-            ));
-            plan.end_step();
+    /// Check that ORDER BY after a UNION names output columns. They are called what
+    /// the first SELECT calls them; like DuckDB, a later SELECT's name works too.
+    fn order_by_combined_columns(
+        mut items: Vec<OrderByItem>,
+        view: &DataView,
+        other_names: &[Vec<String>],
+    ) -> Result<Vec<OrderByItem>> {
+        for item in &mut items {
+            match &item.expr {
+                SqlExpression::NumberLiteral(_) => {}
+                SqlExpression::Column(column) => {
+                    if view.source().get_column_index(&column.name).is_some() {
+                        continue;
+                    }
+                    let position = other_names.iter().find_map(|names| {
+                        names
+                            .iter()
+                            .position(|n| n.eq_ignore_ascii_case(&column.name))
+                    });
+                    if let Some(position) = position {
+                        item.expr = SqlExpression::NumberLiteral((position + 1).to_string());
+                    }
+                }
+                _ => {
+                    return Err(anyhow!(
+                        "ORDER BY after a UNION, INTERSECT or EXCEPT can only name an output \
+                         column. Add the expression to every SELECT, or wrap the UNION in a \
+                         derived table"
+                    ))
+                }
+            }
         }
-
-        Ok(view)
+        Ok(items)
     }
 
     /// Materialize a DataView into a new DataTable
@@ -1944,8 +1974,28 @@ impl QueryEngine {
             plan.end_step();
         }
 
+        self.apply_order_and_limit(
+            view,
+            statement.order_by.as_deref(),
+            statement.limit,
+            statement.offset,
+            plan,
+            exec_context,
+        )
+    }
+
+    /// The last steps of a query, for one SELECT or for the combined rows of a UNION.
+    fn apply_order_and_limit(
+        &self,
+        mut view: DataView,
+        order_by: Option<&[OrderByItem]>,
+        limit: Option<usize>,
+        offset: Option<usize>,
+        plan: &mut ExecutionPlanBuilder,
+        exec_context: Option<&ExecutionContext>,
+    ) -> Result<DataView> {
         // Apply ORDER BY sorting
-        if let Some(order_by_columns) = &statement.order_by {
+        if let Some(order_by_columns) = order_by {
             if !order_by_columns.is_empty() {
                 plan.begin_step(
                     StepType::Sort,
@@ -1981,8 +2031,8 @@ impl QueryEngine {
         Self::hide_columns_with_prefix(&mut view, HIDDEN_ORDERBY_PREFIX);
 
         // Apply LIMIT/OFFSET
-        if let Some(limit) = statement.limit {
-            let offset = statement.offset.unwrap_or(0);
+        if let Some(limit) = limit {
+            let offset = offset.unwrap_or(0);
             plan.begin_step(StepType::Limit, format!("LIMIT {}", limit));
             plan.set_rows_in(view.row_count());
             if offset > 0 {

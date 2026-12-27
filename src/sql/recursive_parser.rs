@@ -727,8 +727,102 @@ impl Parser {
         self.parse_select_statement_with_comments(vec![])
     }
 
-    /// Core SELECT parsing logic - takes pre-collected comments
+    /// A whole query: one SELECT, or several joined by UNION, INTERSECT or EXCEPT,
+    /// then the ORDER BY, LIMIT, OFFSET and INTO that apply to all of it. Those are
+    /// kept on the first SELECT, which holds the others in `set_operations`.
     fn parse_select_statement_with_comments(
+        &mut self,
+        leading_comments: Vec<Comment>,
+    ) -> Result<SelectStatement, String> {
+        let mut statement = self.parse_select_arm(leading_comments)?;
+        statement.set_operations = self.parse_set_operations()?;
+        // Parse ORDER BY clause (comes after GROUP BY, HAVING, and QUALIFY)
+        statement.order_by = if matches!(self.current_token, Token::OrderBy) {
+            self.trace_token("Found OrderBy token");
+            self.advance();
+            Some(self.parse_order_by_list()?)
+        } else if let Token::Identifier(s) = &self.current_token {
+            // This shouldn't happen if the lexer properly tokenizes ORDER BY
+            // But keeping as fallback for compatibility
+            if Self::is_identifier_reserved(s) && s.to_uppercase() == "ORDER" {
+                self.trace_token("Warning: ORDER as identifier instead of OrderBy token");
+                self.advance(); // consume ORDER
+                if matches!(&self.current_token, Token::By) {
+                    self.advance(); // consume BY
+                    Some(self.parse_order_by_list()?)
+                } else {
+                    return Err("Expected BY after ORDER".to_string());
+                }
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        // Parse LIMIT clause
+        statement.limit = if matches!(self.current_token, Token::Limit) {
+            self.advance();
+            match &self.current_token {
+                Token::NumberLiteral(num) => {
+                    let limit_val = num
+                        .parse::<usize>()
+                        .map_err(|_| format!("Invalid LIMIT value: {num}"))?;
+                    self.advance();
+                    Some(limit_val)
+                }
+                _ => return Err("Expected number after LIMIT".to_string()),
+            }
+        } else {
+            None
+        };
+
+        // Parse OFFSET clause
+        statement.offset = if matches!(self.current_token, Token::Offset) {
+            self.advance();
+            match &self.current_token {
+                Token::NumberLiteral(num) => {
+                    let offset_val = num
+                        .parse::<usize>()
+                        .map_err(|_| format!("Invalid OFFSET value: {num}"))?;
+                    self.advance();
+                    Some(offset_val)
+                }
+                _ => return Err("Expected number after OFFSET".to_string()),
+            }
+        } else {
+            None
+        };
+
+        // Parse INTO clause (alternative position - SQL Server also supports INTO after all clauses)
+        // This handles: SELECT * FROM table WHERE x > 5 INTO #temp
+        // If INTO was already parsed after SELECT, this will be None (can't have two INTOs)
+        if statement.into_table.is_none() && matches!(self.current_token, Token::Into) {
+            self.advance();
+            statement.into_table = Some(self.parse_into_clause()?);
+        }
+
+        if self.at_set_operator() {
+            return Err(
+                "ORDER BY, LIMIT and INTO go after the last SELECT of a UNION, INTERSECT or \
+                 EXCEPT. To sort or limit one part, use it as a derived table: \
+                 SELECT * FROM (SELECT ... LIMIT 1) t UNION ..."
+                    .to_string(),
+            );
+        }
+
+        // Collect trailing comment ONLY in PreserveComments mode
+        statement.trailing_comment = if self.mode == ParserMode::PreserveComments {
+            self.collect_trailing_comment()
+        } else {
+            None
+        };
+
+        Ok(statement)
+    }
+
+    /// One SELECT, up to where ORDER BY could follow.
+    fn parse_select_arm(
         &mut self,
         leading_comments: Vec<Comment>,
     ) -> Result<SelectStatement, String> {
@@ -1064,84 +1158,6 @@ impl Parser {
             None
         };
 
-        // Parse ORDER BY clause (comes after GROUP BY, HAVING, and QUALIFY)
-        let order_by = if matches!(self.current_token, Token::OrderBy) {
-            self.trace_token("Found OrderBy token");
-            self.advance();
-            Some(self.parse_order_by_list()?)
-        } else if let Token::Identifier(s) = &self.current_token {
-            // This shouldn't happen if the lexer properly tokenizes ORDER BY
-            // But keeping as fallback for compatibility
-            if Self::is_identifier_reserved(s) && s.to_uppercase() == "ORDER" {
-                self.trace_token("Warning: ORDER as identifier instead of OrderBy token");
-                self.advance(); // consume ORDER
-                if matches!(&self.current_token, Token::By) {
-                    self.advance(); // consume BY
-                    Some(self.parse_order_by_list()?)
-                } else {
-                    return Err("Expected BY after ORDER".to_string());
-                }
-            } else {
-                None
-            }
-        } else {
-            None
-        };
-
-        // Parse LIMIT clause
-        let limit = if matches!(self.current_token, Token::Limit) {
-            self.advance();
-            match &self.current_token {
-                Token::NumberLiteral(num) => {
-                    let limit_val = num
-                        .parse::<usize>()
-                        .map_err(|_| format!("Invalid LIMIT value: {num}"))?;
-                    self.advance();
-                    Some(limit_val)
-                }
-                _ => return Err("Expected number after LIMIT".to_string()),
-            }
-        } else {
-            None
-        };
-
-        // Parse OFFSET clause
-        let offset = if matches!(self.current_token, Token::Offset) {
-            self.advance();
-            match &self.current_token {
-                Token::NumberLiteral(num) => {
-                    let offset_val = num
-                        .parse::<usize>()
-                        .map_err(|_| format!("Invalid OFFSET value: {num}"))?;
-                    self.advance();
-                    Some(offset_val)
-                }
-                _ => return Err("Expected number after OFFSET".to_string()),
-            }
-        } else {
-            None
-        };
-
-        // Parse INTO clause (alternative position - SQL Server also supports INTO after all clauses)
-        // This handles: SELECT * FROM table WHERE x > 5 INTO #temp
-        // If INTO was already parsed after SELECT, this will be None (can't have two INTOs)
-        let into_table = if into_table.is_none() && matches!(self.current_token, Token::Into) {
-            self.advance();
-            Some(self.parse_into_clause()?)
-        } else {
-            into_table // Keep the one from after SELECT if it exists
-        };
-
-        // Parse UNION/INTERSECT/EXCEPT operations
-        let set_operations = self.parse_set_operations()?;
-
-        // Collect trailing comment ONLY in PreserveComments mode
-        let trailing_comment = if self.mode == ParserMode::PreserveComments {
-            self.collect_trailing_comment()
-        } else {
-            None
-        };
-
         // Build unified from_source from parsed components
         // PIVOT takes precedence if it exists (it already wraps the base source)
         let from_source = if let Some(pivot) = pivot_source {
@@ -1176,17 +1192,17 @@ impl Parser {
             from_alias,
             joins,
             where_clause,
-            order_by,
+            order_by: None,
             group_by,
             having,
             qualify,
-            limit,
-            offset,
+            limit: None,
+            offset: None,
             ctes: Vec::new(), // Will be populated by WITH clause parser
             into_table,
-            set_operations,
+            set_operations: Vec::new(),
             leading_comments,
-            trailing_comment,
+            trailing_comment: None,
         })
     }
 
@@ -1197,10 +1213,7 @@ impl Parser {
     ) -> Result<Vec<(SetOperation, Box<SelectStatement>)>, String> {
         let mut operations = Vec::new();
 
-        while matches!(
-            self.current_token,
-            Token::Union | Token::Intersect | Token::Except
-        ) {
+        while self.at_set_operator() {
             // Determine the operation type
             let operation = match &self.current_token {
                 Token::Union => {
@@ -1228,13 +1241,38 @@ impl Parser {
                 _ => unreachable!(),
             };
 
-            // Parse the next SELECT statement
-            let next_select = self.parse_select_statement_inner()?;
+            let mut next_select = self.parse_next_arm()?;
+            // INTERSECT binds tighter: `a UNION b INTERSECT c` is `a UNION (b INTERSECT c)`
+            if operation != SetOperation::Intersect {
+                while matches!(self.current_token, Token::Intersect) {
+                    self.advance();
+                    let right = self.parse_next_arm()?;
+                    next_select
+                        .set_operations
+                        .push((SetOperation::Intersect, Box::new(right)));
+                }
+            }
 
             operations.push((operation, Box::new(next_select)));
         }
 
         Ok(operations)
+    }
+
+    fn at_set_operator(&self) -> bool {
+        matches!(
+            self.current_token,
+            Token::Union | Token::Intersect | Token::Except
+        )
+    }
+
+    fn parse_next_arm(&mut self) -> Result<SelectStatement, String> {
+        let leading_comments = if self.mode == ParserMode::PreserveComments {
+            self.collect_leading_comments()
+        } else {
+            vec![]
+        };
+        self.parse_select_arm(leading_comments)
     }
 
     /// Parse SELECT items that support computed expressions with aliases
