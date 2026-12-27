@@ -54,6 +54,7 @@ Queries live in `corpus/NN_<name>.toml`, tiered from vanilla to complex. Each ca
 [[case]]
 id   = "where_in_subquery"     # unique, stable name
 data = "trades.csv"            # file in ../../data; table name is the file stem
+tables = ["other.csv"]         # optional: more CSVs, each a table named by its stem
 sql  = "SELECT ... FROM trades WHERE ..."
 expect = "GAP"                 # optional: assert the current bucket; run flags changes
 ```

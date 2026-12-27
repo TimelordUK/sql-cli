@@ -1,0 +1,109 @@
+[
+  [
+    {
+      "department_id": 101,
+      "last_name": "Alice",
+      "salary": 5000
+    },
+    {
+      "department_id": 102,
+      "last_name": "Carol",
+      "salary": 7000
+    },
+    {
+      "department_id": 103,
+      "last_name": "Eve",
+      "salary": 4000
+    }
+  ],
+  [
+    {
+      "department_id": 102,
+      "employee_id": 3,
+      "job_id": "Manager",
+      "last_name": "Carol"
+    },
+    {
+      "department_id": 103,
+      "employee_id": 5,
+      "job_id": "HR",
+      "last_name": "Eve"
+    }
+  ],
+  [
+    {
+      "department_id": 104,
+      "department_name": "Marketing"
+    },
+    {
+      "department_id": 105,
+      "department_name": "Finance"
+    }
+  ],
+  [
+    {
+      "employee_id": 1,
+      "last_name": "Alice",
+      "salary": 4750.0
+    },
+    {
+      "employee_id": 2,
+      "last_name": "Bob",
+      "salary": 4750.0
+    },
+    {
+      "employee_id": 3,
+      "last_name": "Carol",
+      "salary": 7000
+    },
+    {
+      "employee_id": 4,
+      "last_name": "David",
+      "salary": 6000
+    },
+    {
+      "employee_id": 5,
+      "last_name": "Eve",
+      "salary": 4000
+    },
+    {
+      "employee_id": 6,
+      "last_name": "Frank",
+      "salary": 3500
+    }
+  ],
+  [
+    {
+      "department_id": 102,
+      "employee_id": 3,
+      "job_id": "Manager",
+      "last_name": "Carol",
+      "manager_id": null,
+      "salary": 7000
+    },
+    {
+      "department_id": 102,
+      "employee_id": 4,
+      "job_id": "Developer",
+      "last_name": "David",
+      "manager_id": 3,
+      "salary": 6000
+    },
+    {
+      "department_id": 103,
+      "employee_id": 5,
+      "job_id": "HR",
+      "last_name": "Eve",
+      "manager_id": null,
+      "salary": 4000
+    },
+    {
+      "department_id": 103,
+      "employee_id": 6,
+      "job_id": "HR",
+      "last_name": "Frank",
+      "manager_id": 5,
+      "salary": 3500
+    }
+  ]
+]

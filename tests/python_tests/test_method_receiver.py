@@ -54,4 +54,4 @@ def test_an_outer_column_as_receiver_is_seen_as_correlated(data):
     query = "SELECT id FROM l x WHERE EXISTS (SELECT 1 FROM l y WHERE x.name.Contains('a'))"
     done = run(data, "l.csv", "-q", query)
     assert done.returncode != 0
-    assert "Correlated EXISTS is not supported yet" in done.stdout + done.stderr
+    assert "Correlated subqueries are not supported yet" in done.stdout + done.stderr

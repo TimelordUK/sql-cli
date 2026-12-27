@@ -65,8 +65,8 @@ session apiece to fix properly, so **discovery is paused and the effort moves to
 picking them off**. Widen the corpus again when the open list is short, or
 opportunistically when a fix needs a case that doesn't exist yet.
 
-Corpus coverage today: tiers 01–10, **267 cases** (242 AGREE / 3 DIFFER /
-13 GAP / 1 OURS_ONLY / 8 BOTH_ERR as of 2026-12-26, after `EXISTS` ([P3](#p3) step 2) and [P69](#p69); before that [P60](#p60),
+Corpus coverage today: tiers 01–10 and 12, **305 cases** (260 AGREE / 2 DIFFER /
+33 GAP / 1 OURS_ONLY / 9 BOTH_ERR as of 2026-12-27, after [P3](#p3) step 3, [P71](#p71) and [P72](#p72); before that `EXISTS` ([P3](#p3) step 2) and [P69](#p69); before that [P60](#p60),
 [P66](#p66), [P14](#p14), [P22](#p22), [P23](#p23), [P32](#p32), [P47](#p47) and [P65](#p65); before that,
 2026-10-10, [P63](#p63) and
 [P64](#p64) fixed the single-equality hash join's RIGHT layout and its operand
@@ -108,6 +108,8 @@ Suggested fix order, by silent blast radius:
 | 10 | [P68](#p68) `__expr_1` in `SELECT *` | Silent, but an extra column rather than a wrong value |
 | ~~next~~ | ~~[P71](#p71) a method call ignores its table prefix~~ | ✅ **Fixed 2026-12-27**. Found [P72](#p72) |
 | ~~next~~ | ~~[P72](#p72) a SELECT alias beats a real column in WHERE and GROUP BY~~ | ✅ **Fixed 2026-12-27** |
+| next | [P74](#p74) an aggregate in HAVING is wrong inside a subquery | Silent, in a common shape: `IN (SELECT k … GROUP BY k HAVING COUNT(*) > 1)` finds nothing |
+| next | [P73](#p73) no subquery works inside a CTE, derived table or UNION arm | An error, but a wide gap, and [P3](#p3) step 4 wants it closed first |
 | decide | [P70](#p70) unknown table reads the loaded file | Silent, and may be deliberate. Decide *whether* before how |
 | 10b | [P39](#p39) `x/0` errors, voiding the whole statement | Hard error like row 10, but the only one whose blast radius is the *query* rather than the cell. Settle the four inconsistent call sites as one decision; it currently has no live probe (see the entry) |
 | 11 | [P35](#p35), [P36](#p36), [P43](#p43) | Not parity obligations — a DuckDB extension, a naming difference, and a `RANGE` endpoint convention. Decide *whether*, not just when. P43 is the one with a migration cost attached, so it wants deciding before it accumulates more callers |
@@ -264,13 +266,11 @@ annotation be removed.
 
 ### P3 — Correlated subqueries do not apply the outer-row correlation
 - **Status:** 🔴 OPEN — **theme / root cause**, covers several corpus cases
-- **Corpus:** `05_subqueries.toml :: in_subquery_correlated` (AGREE by
-  coincidence since 2026-09-13; was DIFFER, returned empty),
-  `scalar_subquery_correlated` (DIFFER since 2026-09-13; was GAP, "returned 0 rows"),
-  `scalar_subquery_in_select_correlated` (DIFFER since 2026-09-13; was GAP),
-  `exists_correlated` (GAP), `not_exists_correlated` (GAP). The 2026-09-13 moves
-  are [P49](#p49), not progress here: outer references now bind to the inner
-  table instead of reading as NULL.
+- **Corpus:** `05_subqueries.toml :: *correlated*` (except `*_uncorrelated`), all
+  GAP: refused with a clear error since step 3 (2026-12-27). `12_correlated.toml`
+  adds worked examples on two small tables, each also asked without correlation;
+  those AGREE today. `examples/correlated_subqueries.sql` has them as a script.
+  Step 4 must turn the correlated ones into AGREE, and drop the example's `[SKIP]`s.
 - **Observed:** A subquery referencing an outer column (`WHERE x.region = s.region`)
   does not see the outer row — it evaluates as if the outer reference is empty,
   so correlated scalar subqueries error ("0 rows"), correlated `IN` returns an
@@ -299,10 +299,15 @@ annotation be removed.
      `outer_prefixes` (`correlated_subquery_analyzer.rs`): a table prefix the
      subquery uses but no FROM or JOIN of its own introduces. Step 3 applies the
      same test to scalar and `IN` subqueries.
-  3. Detect correlation ([R6](ENGINE_REFACTORING.md#r6), with real tests) and
-     make every correlated subquery an error instead of today's silent wrong
-     answer. AGREE drops by one: `in_subquery_correlated` matches only by
-     coincidence.
+  3. ✅ (2026-12-27) Every correlated subquery is a clear error instead of a
+     silent wrong answer. The whole statement is checked before anything runs
+     (`reject_correlated`), so clauses the executor never visits are covered:
+     ORDER BY and JOIN ON used to ignore the subquery, and joined derived tables
+     were wrong too. An alias now hides its table's name, so in
+     `FROM emp WHERE sal > (SELECT AVG(e.sal) FROM emp e WHERE e.dept = emp.dept)`
+     `emp` is the outer one. `in_subquery_correlated` stopped agreeing by
+     coincidence. Closed [R6](ENGINE_REFACTORING.md#r6); found [P73](#p73),
+     [P74](#p74) and [P75](#p75).
   4. Run correlated subqueries per outer row in WHERE and SELECT: put the outer
      row's values into the subquery as literals, run it, and remember the result
      per distinct set of values. Uncorrelated ones keep the up-front pass.
@@ -2399,10 +2404,9 @@ out of date.
 ### P49 — An unknown table prefix silently falls back to the unqualified column
 - **Status:** 🔴 OPEN — silent; accepted knowingly as the cost of the
   [P46](#p46) fix
-- **Corpus:** `05_subqueries.toml :: scalar_subquery_correlated`,
-  `scalar_subquery_in_select_correlated` (both GAP → `expect = "DIFFER"`),
-  `in_subquery_correlated` (DIFFER → AGREE, **by coincidence**). All three are
-  [P3](#p3) cases; their comments say what moved them.
+- **Corpus:** none now. The three [P3](#p3) cases that showed it are refused
+  since P3 step 3 (2026-12-27), and so is an unknown prefix inside any subquery.
+  Still open for a typo'd prefix outside a subquery.
 - **Observed:** `ExecutionContext::resolve_column_index` (`src/data/query_engine.rs`)
   resolves `prefix.col` by trying the qualified name and then, if that fails,
   **the bare `col`** — whatever the prefix was. So `zz.symbol` against a table
@@ -3020,6 +3024,50 @@ out of date.
 - **Left as is:** names are matched exactly, here and everywhere in the engine.
   With a column `Region`, the alias `region` still applies; DuckDB ignores case.
 - **Found:** 2026-12-27, checking P71 for side effects.
+
+### P73 — No subquery works inside a CTE, derived table or UNION arm
+- **Status:** 🔴 OPEN — an error, not a wrong answer
+- **Corpus:** `05_subqueries.toml :: subquery_inside_*`
+- **Observed:** `WITH c AS (SELECT id FROM t WHERE x > (SELECT AVG(x) FROM t)) …`
+  fails with "Unsupported expression type for arithmetic evaluation". The same
+  query at the top level works.
+- **Cause:** `SubqueryExecutor` runs on the outermost statement (and on CTEs when
+  building an execution plan). Nested scopes go straight to
+  `build_view_with_context`.
+- **Fix idea:** run it where each scope is built, as [P72](#p72) did for aliases.
+  Do it before [P3](#p3) step 4, which needs the same place.
+- **Found:** 2026-12-27, probing for P3 step 3.
+
+### P74 — An aggregate in HAVING is wrong inside a subquery
+- **Status:** 🔴 OPEN — **silent**
+- **Corpus:** `05_subqueries.toml :: subquery_with_having` (DIFFER),
+  `subquery_with_having_max` (GAP)
+- **Observed:** `WHERE team IN (SELECT team FROM t GROUP BY team HAVING COUNT(*) > 1)`
+  returns no rows. With `MAX(score)` it is an error, "Column not found".
+- **Cause:** `HavingAliasTransformer` replaces the aggregates in HAVING with
+  computed columns. It enters CTEs, derived tables and UNION arms, but not
+  subqueries in expressions, so there `COUNT(*)` counts the one-row table HAVING
+  is evaluated on, and is always 1.
+- **Check with the fix:** other transformers may skip subqueries too, for example
+  ORDER BY and QUALIFY.
+- **Found:** 2026-12-27, probing for P3 step 3.
+
+### P75 — A SELECT alias needs `AS`
+- **Status:** 🔴 OPEN — a parse error
+- **Corpus:** `01_select.toml :: select_alias_without_as`
+- **Observed:** `SELECT score * 2 dbl FROM t` is refused with "Unexpected 'dbl'
+  after end of statement". DuckDB accepts it.
+- **Found:** 2026-12-27, probing for P3 step 3.
+
+### P76 — The loaded table cannot be joined when FROM is a CTE or derived table
+- **Status:** 🔴 OPEN — an error
+- **Corpus:** `04_joins.toml :: join_loaded_table_after_cte`
+- **Observed:** `WITH c AS (…) SELECT … FROM c JOIN trades t ON …` fails with
+  "Cannot resolve table 'trades' for JOIN". The other way round,
+  `FROM trades t JOIN c`, works, and so do temp tables on both sides.
+- **Cause:** a JOIN target is looked up among the CTEs and temp tables, or as the
+  main FROM table by name ([P4](#p4)). Here the FROM table is `c`.
+- **Found:** 2026-12-27, writing `examples/correlated_subqueries.sql`.
 
 ---
 

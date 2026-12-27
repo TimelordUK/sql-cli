@@ -4,7 +4,6 @@
 use crate::data::data_view::DataView;
 use crate::data::datatable::{DataTable, DataValue};
 use crate::data::query_engine::QueryEngine;
-use crate::query_plan::correlated_subquery_analyzer::outer_prefixes;
 use crate::sql::parser::ast::{
     SelectItem, SelectStatement, SimpleWhenBranch, SqlExpression, WhenBranch, WhereClause,
 };
@@ -135,7 +134,7 @@ impl SubqueryExecutor {
     }
 
     /// Execute all subqueries in a statement and return a modified statement
-    /// with subqueries replaced by their results
+    /// with subqueries replaced by their results.
     pub fn execute_subqueries(&mut self, statement: &SelectStatement) -> Result<SelectStatement> {
         info!("SubqueryExecutor: Starting subquery execution pass");
         info!(
@@ -462,18 +461,7 @@ impl SubqueryExecutor {
     }
 
     /// Whether the subquery returns any row. What it selects does not matter.
-    ///
-    /// A correlated subquery is refused: run once, up front, its outer
-    /// reference would bind to the inner table's own column (P49) and answer
-    /// the same for every row.
     fn execute_exists_subquery(&mut self, query: &SelectStatement) -> Result<bool> {
-        if let Some(prefix) = outer_prefixes(query).first() {
-            return Err(anyhow!(
-                "Correlated EXISTS is not supported yet: the subquery refers to '{prefix}', \
-                 which is not in its own FROM clause"
-            ));
-        }
-
         let result_view = self.query_engine.execute_statement_with_cte_context(
             self.source_table.clone(),
             query.clone(),
