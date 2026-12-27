@@ -10,7 +10,7 @@ SELECT
     region,
     sales_amount,
     ROW_NUMBER() OVER (PARTITION BY region ORDER BY sales_amount DESC) AS rn
-FROM sales
+FROM sales_data
 QUALIFY rn <= 3
 ORDER BY region, rn;
 GO

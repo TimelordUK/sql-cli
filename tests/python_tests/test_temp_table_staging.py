@@ -87,7 +87,7 @@ def test_into_honours_where():
     try:
         out = run_script(
             [
-                "SELECT id, score INTO #a FROM null_edges WHERE score IS NOT NULL",
+                "SELECT id, score INTO #a FROM data WHERE score IS NOT NULL",
                 "SELECT COUNT(*) AS n FROM #a",
             ],
             data,
@@ -104,7 +104,7 @@ def test_into_honours_select_list():
     try:
         out = run_script(
             [
-                "SELECT id, score INTO #a FROM null_edges WHERE score IS NOT NULL",
+                "SELECT id, score INTO #a FROM data WHERE score IS NOT NULL",
                 "SELECT * FROM #a",
             ],
             data,
@@ -124,7 +124,7 @@ def test_into_honours_limit():
     try:
         out = run_script(
             [
-                "SELECT id INTO #a FROM null_edges LIMIT 3",
+                "SELECT id INTO #a FROM data LIMIT 3",
                 "SELECT COUNT(*) AS n FROM #a",
             ],
             data,
@@ -141,7 +141,7 @@ def test_into_after_clauses_honours_where():
     try:
         out = run_script(
             [
-                "SELECT id, score FROM null_edges WHERE score IS NOT NULL INTO #b",
+                "SELECT id, score FROM data WHERE score IS NOT NULL INTO #b",
                 "SELECT COUNT(*) AS n FROM #b",
             ],
             data,
@@ -158,7 +158,7 @@ def test_into_preserves_order_by():
     try:
         out = run_script(
             [
-                "SELECT id, score INTO #c FROM null_edges "
+                "SELECT id, score INTO #c FROM data "
                 "WHERE score > 40 ORDER BY score DESC",
                 "SELECT * FROM #c",
             ],
@@ -178,7 +178,7 @@ def test_into_star_stages_everything():
     data = _data_file()
     try:
         out = run_script(
-            ["SELECT * INTO #d FROM null_edges", "SELECT * FROM #d"], data
+            ["SELECT * INTO #d FROM data", "SELECT * FROM #d"], data
         )
         rows = parse_last_result(out)
         assert len(rows) == 12
@@ -194,7 +194,7 @@ def test_cli_limit_with_projection():
     data = _data_file()
     try:
         out = run_query(
-            "SELECT id, score FROM null_edges WHERE score > 40", data, ("--limit", "2")
+            "SELECT id, score FROM data WHERE score > 40", data, ("--limit", "2")
         )
         rows = list(csv.DictReader(StringIO(out)))
         assert len(rows) == 2, f"expected 2 rows, got {len(rows)}"
@@ -209,7 +209,7 @@ def test_cli_limit_does_not_widen_sql_limit():
     """Control: the tighter of SQL LIMIT and --limit wins."""
     data = _data_file()
     try:
-        out = run_query("SELECT id FROM null_edges LIMIT 2", data, ("--limit", "5"))
+        out = run_query("SELECT id FROM data LIMIT 2", data, ("--limit", "5"))
         rows = list(csv.DictReader(StringIO(out)))
         assert len(rows) == 2, f"SQL LIMIT 2 should win over --limit 5, got {len(rows)}"
     finally:
@@ -220,7 +220,7 @@ def test_cli_limit_star():
     """Control: SELECT * with --limit was always correct and must stay so."""
     data = _data_file()
     try:
-        out = run_query("SELECT * FROM null_edges", data, ("--limit", "3"))
+        out = run_query("SELECT * FROM data", data, ("--limit", "3"))
         rows = list(csv.DictReader(StringIO(out)))
         assert len(rows) == 3
         assert list(rows[0].keys()) == ["id", "team", "score", "label"]

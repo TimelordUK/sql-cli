@@ -30,7 +30,7 @@ SELECT
     event_type,
     state,
     filled_quantity
-FROM sales_data
+FROM production_vwap_final
 WHERE order_id = '${ORDER_ID}';
 GO
 

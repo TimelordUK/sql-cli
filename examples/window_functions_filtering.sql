@@ -13,7 +13,7 @@ SELECT
     salesperson,
     sales_amount,
     ROW_NUMBER() OVER (PARTITION BY region ORDER BY sales_amount DESC) as rank
-FROM test
+FROM sales_data
 WHERE month = '2024-03'
 ORDER BY rank, region;
 
@@ -25,7 +25,7 @@ SELECT
     salesperson,
     sales_amount,
     ROW_NUMBER() OVER (PARTITION BY region ORDER BY sales_amount DESC) as rank
-FROM test
+FROM sales_data
 ORDER BY rank, sales_amount DESC
 LIMIT 10;
 
@@ -38,7 +38,7 @@ SELECT
     month,
     sales_amount,
     ROW_NUMBER() OVER (PARTITION BY region, month ORDER BY sales_amount DESC) as monthly_rank
-FROM test
+FROM sales_data
 ORDER BY monthly_rank, sales_amount DESC;
 
 GO
@@ -50,7 +50,7 @@ SELECT
     sales_amount,
     LAG(sales_amount, 1) OVER (PARTITION BY salesperson ORDER BY month) as prev_month,
     sales_amount - LAG(sales_amount, 1) OVER (PARTITION BY salesperson ORDER BY month) as change
-FROM test
+FROM sales_data
 WHERE region = 'North'
 ORDER BY salesperson, month;
 
@@ -60,7 +60,7 @@ GO
 -- you would typically need a CTE or subquery in standard SQL:
 -- WITH ranked AS (
 --     SELECT *, ROW_NUMBER() OVER (PARTITION BY region ORDER BY sales_amount DESC) as rank
---     FROM test
+--     FROM sales_data
 -- )
 -- SELECT * FROM ranked WHERE rank = 1;
 --

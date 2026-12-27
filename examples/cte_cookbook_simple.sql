@@ -20,7 +20,7 @@ person_totals AS (
         SUM(sales_amount) AS total_sales,
         COUNT(*) AS num_transactions,
         AVG(sales_amount) AS avg_sale
-    FROM test
+    FROM sales_data
     GROUP BY salesperson, region
 ),
 -- Step 2: Rank within each region
@@ -58,7 +58,7 @@ monthly_totals AS (
         month,
         SUM(sales_amount) AS monthly_total,
         COUNT(*) AS transactions
-    FROM test
+    FROM sales_data
     GROUP BY month
 ),
 -- Step 2: Add previous month for comparison
@@ -110,7 +110,7 @@ product_regional AS (
         region,
         SUM(sales_amount) AS regional_sales,
         COUNT(*) AS transactions
-    FROM test
+    FROM sales_data
     GROUP BY product, region
 ),
 -- Step 2: Rank products within each region
@@ -148,7 +148,7 @@ individual_stats AS (
         AVG(sales_amount) AS avg_sale,
         MAX(sales_amount) AS best_sale,
         MIN(sales_amount) AS worst_sale
-    FROM test
+    FROM sales_data
     GROUP BY salesperson
 ),
 -- Step 2: Add rankings
@@ -204,7 +204,7 @@ regional_stats AS (
         AVG(sales_amount) AS avg_transaction,
         MAX(sales_amount) AS highest_sale,
         MIN(sales_amount) AS lowest_sale
-    FROM test
+    FROM sales_data
     GROUP BY region
 ),
 -- Step 2: Add rankings and ratios
@@ -249,7 +249,7 @@ personal_stats AS (
         MAX(sales_amount) AS max_sale,
         MIN(sales_amount) AS min_sale,
         COUNT(*) AS num_sales
-    FROM test
+    FROM sales_data
     GROUP BY salesperson
 ),
 -- Step 2: Add performance indicators

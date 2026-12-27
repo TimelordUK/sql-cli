@@ -65,8 +65,8 @@ session apiece to fix properly, so **discovery is paused and the effort moves to
 picking them off**. Widen the corpus again when the open list is short, or
 opportunistically when a fix needs a case that doesn't exist yet.
 
-Corpus coverage today: tiers 01–10 and 12, **305 cases** (260 AGREE / 2 DIFFER /
-33 GAP / 1 OURS_ONLY / 9 BOTH_ERR as of 2026-12-27, after [P3](#p3) step 3, [P71](#p71) and [P72](#p72); before that `EXISTS` ([P3](#p3) step 2) and [P69](#p69); before that [P60](#p60),
+Corpus coverage today: tiers 01–10 and 12, **323 cases** (269 AGREE / 4 DIFFER /
+32 GAP / 1 OURS_ONLY / 17 BOTH_ERR as of 2026-12-27, after [P70](#p70), [P76](#p76), [P77](#p77), [P3](#p3) step 3, [P71](#p71) and [P72](#p72); before that `EXISTS` ([P3](#p3) step 2) and [P69](#p69); before that [P60](#p60),
 [P66](#p66), [P14](#p14), [P22](#p22), [P23](#p23), [P32](#p32), [P47](#p47) and [P65](#p65); before that,
 2026-10-10, [P63](#p63) and
 [P64](#p64) fixed the single-equality hash join's RIGHT layout and its operand
@@ -110,7 +110,8 @@ Suggested fix order, by silent blast radius:
 | ~~next~~ | ~~[P72](#p72) a SELECT alias beats a real column in WHERE and GROUP BY~~ | ✅ **Fixed 2026-12-27** |
 | next | [P74](#p74) an aggregate in HAVING is wrong inside a subquery | Silent, in a common shape: `IN (SELECT k … GROUP BY k HAVING COUNT(*) > 1)` finds nothing |
 | next | [P73](#p73) no subquery works inside a CTE, derived table or UNION arm | An error, but a wide gap, and [P3](#p3) step 4 wants it closed first |
-| decide | [P70](#p70) unknown table reads the loaded file | Silent, and may be deliberate. Decide *whether* before how |
+| ~~decide~~ | ~~[P70](#p70) unknown table reads the loaded file~~ | ✅ **Fixed 2026-12-27**, with [P76](#p76) and [P77](#p77) |
+| next | [P78](#p78) ORDER BY / LIMIT after a UNION go to the last arm | Silent, in a common shape |
 | 10b | [P39](#p39) `x/0` errors, voiding the whole statement | Hard error like row 10, but the only one whose blast radius is the *query* rather than the cell. Settle the four inconsistent call sites as one decision; it currently has no live probe (see the entry) |
 | 11 | [P35](#p35), [P36](#p36), [P43](#p43) | Not parity obligations — a DuckDB extension, a naming difference, and a `RANGE` endpoint convention. Decide *whether*, not just when. P43 is the one with a migration cost attached, so it wants deciding before it accumulates more callers |
 | 12 | [P40](#p40) a generator's args can't reference columns | Hard error and loudly signposted, so last by blast radius. **Piece 1 (the message) shipped 2026-09-06** after it misdirected a second investigation; pieces 2 (resolve args against the real table) and 3 (row-wise explode) remain, and the explode feature still waits on the `UNNEST` decision |
@@ -2979,15 +2980,22 @@ out of date.
 ---
 
 ### P70 — A table name that does not exist reads the loaded file
-- **Status:** 🔴 OPEN — silent; needs a decision
-- **Corpus:** none yet.
-- **Observed:** with `q.csv` loaded, `SELECT id FROM nosuch` returns q's rows.
-  So do `id IN (SELECT id FROM nosuch)` and `EXISTS (SELECT 1 FROM nosuch)`,
-  where a misspelled table changes the answer without a word. DuckDB errors.
-- **Decide first:** with one file loaded, any name reaching it may be a
-  convenience people rely on (scripts run against a differently named file). A
-  middle way is to keep it for the outermost FROM and error inside a subquery or
-  when a CTE is in scope. Related: [P49](#p49), the same leniency for prefixes.
+- **Status:** ✅ FIXED 2026-12-27 — an unknown name is an error everywhere
+- **Corpus:** `06_ctes_setops.toml :: unknown_table*`, `table_names_ignore_case`;
+  `tests/python_tests/test_table_names.py`
+- **Observed:** `WITH correct AS (…) SELECT * FROM not_correct` returned the
+  loaded file, as did a misspelled table in a CTE, a derived table, `IN (…)`,
+  `EXISTS (…)` or a UNION arm. With no file, it returned DUAL's one row. In a
+  script, a subquery naming the file read the `#temp` table of the outer FROM.
+- **Rule (agreed 2026-12-27):** a name in FROM or JOIN is, ignoring case, a CTE,
+  a `#temp` table, the loaded file, or `DUAL`. Anything else is
+  "Unknown table 'x'. Available: …".
+- **The loaded file answers to** its own name, that name made SQL-friendly
+  (`my-file` as `my_file`), and always `data`. `data` is ours, not DuckDB's: the
+  Neovim plugin sends it whatever the file is called, the TUI used it for awkward
+  names, and it lets a script run against any file.
+- **Fix:** `resolve_loaded_table` in `query_engine.rs`. `StatementExecutor` now
+  always passes the loaded file, so its search for a "base table" is gone.
 - **Found:** 2026-12-26, probing `EXISTS`.
 
 ### P71 — A method call ignores its table prefix
@@ -3060,14 +3068,35 @@ out of date.
 - **Found:** 2026-12-27, probing for P3 step 3.
 
 ### P76 — The loaded table cannot be joined when FROM is a CTE or derived table
-- **Status:** 🔴 OPEN — an error
+- **Status:** ✅ FIXED 2026-12-27, by [P70](#p70)'s lookup
 - **Corpus:** `04_joins.toml :: join_loaded_table_after_cte`
-- **Observed:** `WITH c AS (…) SELECT … FROM c JOIN trades t ON …` fails with
-  "Cannot resolve table 'trades' for JOIN". The other way round,
-  `FROM trades t JOIN c`, works, and so do temp tables on both sides.
-- **Cause:** a JOIN target is looked up among the CTEs and temp tables, or as the
-  main FROM table by name ([P4](#p4)). Here the FROM table is `c`.
+- **Observed:** `WITH c AS (…) SELECT … FROM c JOIN trades t ON …` failed with
+  "Cannot resolve table 'trades' for JOIN". The other way round worked.
 - **Found:** 2026-12-27, writing `examples/correlated_subqueries.sql`.
+
+### P77 — Every UNION arm reads the first arm's table
+- **Status:** ✅ FIXED 2026-12-27
+- **Corpus:** `06_ctes_setops.toml :: union_all_*`, `except_two_ctes`,
+  `intersect_two_ctes`
+- **Observed:** `SELECT x FROM a UNION ALL SELECT x FROM b` returned `a` twice.
+  `… UNION ALL SELECT 999` added one row per row of the first table. INTERSECT
+  and EXCEPT had the same fault. The corpus missed it: in every set-operation
+  case, both arms read the same table.
+- **Cause:** arms ran on the first arm's resolved table, and their own FROM and
+  JOINs were never looked at.
+- **Fix:** `apply_set_operations` builds each arm like any other SELECT.
+- **Found:** 2026-12-27, fixing [P70](#p70).
+
+### P78 — What follows the last arm of a UNION belongs to that arm only
+- **Status:** 🔴 OPEN — **silent**
+- **Corpus:** `06_ctes_setops.toml :: union_order_by_limit`, `except_twice`
+  (both DIFFER)
+- **Observed:** `a UNION ALL b ORDER BY x LIMIT 3` sorts and limits `b`, then adds
+  it to all of `a`. `a EXCEPT b EXCEPT c` is read as `a EXCEPT (b EXCEPT c)`.
+- **Cause:** `parse_set_operations` parses the next arm as a full SELECT, which
+  takes ORDER BY, LIMIT and any further set operation with it.
+- **Fix idea:** keep the arms as a flat list, and give the tail to the whole.
+- **Found:** 2026-12-27, fixing [P77](#p77).
 
 ---
 

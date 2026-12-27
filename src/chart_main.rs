@@ -138,9 +138,13 @@ fn load_data_file(file_path: &str) -> Result<DataView> {
         .unwrap_or("")
         .to_lowercase();
 
+    let table_name = path
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or("data");
     let data_table = match extension.as_str() {
-        "csv" => load_csv_to_datatable(file_path, "chart_data")?,
-        "json" | "jsonl" | "ndjson" => load_json_to_datatable(file_path, "chart_data")?,
+        "csv" => load_csv_to_datatable(file_path, table_name)?,
+        "json" | "jsonl" | "ndjson" => load_json_to_datatable(file_path, table_name)?,
         _ => {
             return Err(anyhow::anyhow!(
                 "Unsupported file format '{}'. Supported formats: csv, json, jsonl, ndjson",

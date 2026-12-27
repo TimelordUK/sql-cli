@@ -369,7 +369,7 @@ fn print_help() {
     println!("  # Interactive TUI mode");
     println!("  sql-cli data.csv");
     println!();
-    println!("  # Non-interactive query with CSV output");
+    println!("  # The table is named after the file; `data` always works too");
     println!("  sql-cli data.csv -q \"SELECT * FROM data WHERE price > 100\"");
     println!();
     println!("  # Query with JSON output limited to 10 rows");
@@ -910,7 +910,10 @@ fn handle_execute_statement(
         };
         load_csv_to_datatable_with_opts(
             std::path::Path::new(data_file),
-            &format!("data_{}", target_statement),
+            std::path::Path::new(data_file)
+                .file_stem()
+                .and_then(|stem| stem.to_str())
+                .unwrap_or("data"),
             &opts,
         )
         .map_err(|e| io::Error::other(format!("Failed to load data file: {}", e)))?
@@ -1132,8 +1135,15 @@ fn handle_get_columns_at(script: &str, data_file: &str, target_line: usize) -> i
             delimiter: resolve_delimiter(data_file, None),
             has_headers: true,
         };
-        load_csv_to_datatable_with_opts(std::path::Path::new(data_file), "data", &opts)
-            .map_err(|e| io::Error::other(format!("Failed to load data file: {}", e)))?
+        load_csv_to_datatable_with_opts(
+            std::path::Path::new(data_file),
+            std::path::Path::new(data_file)
+                .file_stem()
+                .and_then(|stem| stem.to_str())
+                .unwrap_or("data"),
+            &opts,
+        )
+        .map_err(|e| io::Error::other(format!("Failed to load data file: {}", e)))?
     } else {
         use sql_cli::data::datatable::DataTable;
         DataTable::dual()

@@ -53,7 +53,7 @@ def test_null_arithmetic_with_lag():
             value,
             LAG(value, 1) OVER (ORDER BY id) as prev,
             value - LAG(value, 1) OVER (ORDER BY id) as diff
-        FROM test
+        FROM data
         """
         results = run_query(temp_file, query)
         
@@ -80,7 +80,7 @@ def test_null_arithmetic_operations():
     
     try:
         # Test addition with NULL
-        query = "SELECT a, b, a + b as sum FROM test"
+        query = "SELECT a, b, a + b as sum FROM data"
         results = run_query(temp_file, query)
         
         assert results[0]['sum'] == '15'  # 10 + 5
@@ -88,7 +88,7 @@ def test_null_arithmetic_operations():
         assert results[2]['sum'] == ''     # NULL + 30 = NULL
         
         # Test subtraction with NULL
-        query = "SELECT a, b, a - b as diff FROM test"
+        query = "SELECT a, b, a - b as diff FROM data"
         results = run_query(temp_file, query)
         
         assert results[0]['diff'] == '5'   # 10 - 5
@@ -96,7 +96,7 @@ def test_null_arithmetic_operations():
         assert results[2]['diff'] == ''     # NULL - 30 = NULL
         
         # Test multiplication with NULL
-        query = "SELECT a, b, a * b as product FROM test"
+        query = "SELECT a, b, a * b as product FROM data"
         results = run_query(temp_file, query)
         
         assert results[0]['product'] == '50'  # 10 * 5
@@ -104,7 +104,7 @@ def test_null_arithmetic_operations():
         assert results[2]['product'] == ''     # NULL * 30 = NULL
         
         # Test division with NULL
-        query = "SELECT a, b, a / b as quotient FROM test"
+        query = "SELECT a, b, a / b as quotient FROM data"
         results = run_query(temp_file, query)
         
         assert results[0]['quotient'] == '2'  # 10 / 5
@@ -125,7 +125,7 @@ def test_complex_null_expressions():
     
     try:
         # Complex expression with NULL
-        query = "SELECT x, y, z, (x + y) * z as result FROM test"
+        query = "SELECT x, y, z, (x + y) * z as result FROM data"
         results = run_query(temp_file, query)
         
         assert results[0]['result'] == '900'  # (10 + 20) * 30 = 900

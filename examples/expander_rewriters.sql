@@ -27,17 +27,17 @@
 -- Solution: Expand the alias back to its original expression
 --
 -- Input SQL:
---   SELECT amount * 1.1 AS adjusted, region FROM sales WHERE adjusted > 1000
+--   SELECT amount * 1.1 AS adjusted, region FROM sales_data WHERE adjusted > 1000
 --
 -- Rewritten to:
---   SELECT amount * 1.1 AS adjusted, region FROM sales WHERE (amount * 1.1) > 1000
+--   SELECT amount * 1.1 AS adjusted, region FROM sales_data WHERE (amount * 1.1) > 1000
 --
 -- This allows natural SQL that would fail in most engines!
 
 SELECT
     sales_amount * 1.1 AS adjusted_amount,
     region
-FROM sales
+FROM sales_data
 WHERE adjusted_amount > 1000;
 GO
 
@@ -48,17 +48,17 @@ GO
 -- Solution: Expand aliases in GROUP BY to their full expressions
 --
 -- Input SQL:
---   SELECT UPPER(region) AS region_upper, SUM(amount) FROM sales GROUP BY region_upper
+--   SELECT UPPER(region) AS region_upper, SUM(amount) FROM sales_data GROUP BY region_upper
 --
 -- Rewritten to:
---   SELECT UPPER(region) AS region_upper, SUM(amount) FROM sales GROUP BY UPPER(region)
+--   SELECT UPPER(region) AS region_upper, SUM(amount) FROM sales_data GROUP BY UPPER(region)
 --
 -- Standard SQL that just works!
 
 SELECT
     UPPER(region) AS region_code,
     SUM(sales_amount) AS total_sales
-FROM sales
+FROM sales_data
 GROUP BY region_code;
 GO
 
@@ -69,10 +69,10 @@ GO
 -- Solution: Automatically create aliases for aggregates in SELECT, use in HAVING
 --
 -- Input SQL:
---   SELECT region, SUM(amount) FROM sales GROUP BY region HAVING SUM(amount) > 5000
+--   SELECT region, SUM(amount) FROM sales_data GROUP BY region HAVING SUM(amount) > 5000
 --
 -- Rewritten to:
---   SELECT region, SUM(amount) AS _agg_0 FROM sales GROUP BY region HAVING _agg_0 > 5000
+--   SELECT region, SUM(amount) AS _agg_0 FROM sales_data GROUP BY region HAVING _agg_0 > 5000
 --
 -- This allows HAVING to work with aggregate results efficiently!
 
@@ -80,7 +80,7 @@ SELECT
     region,
     COUNT(*) AS sale_count,
     SUM(sales_amount) AS total
-FROM sales
+FROM sales_data
 GROUP BY region
 HAVING SUM(sales_amount) > 50000;
 GO
@@ -94,14 +94,14 @@ GO
 -- Input SQL:
 --   SELECT region, amount,
 --          ROW_NUMBER() OVER (PARTITION BY region ORDER BY amount DESC) AS rn
---   FROM sales
+--   FROM sales_data
 --   WHERE ROW_NUMBER() OVER (PARTITION BY region ORDER BY amount DESC) = 1
 --
 -- Rewritten to:
 --   WITH _lifted_0 AS (
 --       SELECT region, amount,
 --              ROW_NUMBER() OVER (PARTITION BY region ORDER BY amount DESC) AS rn
---       FROM sales
+--       FROM sales_data
 --   )
 --   SELECT region, amount, rn FROM _lifted_0 WHERE rn = 1
 --
@@ -111,7 +111,7 @@ SELECT
     region,
     sales_amount,
     ROW_NUMBER() OVER (PARTITION BY region ORDER BY sales_amount DESC) AS rank
-FROM sales
+FROM sales_data
 WHERE ROW_NUMBER() OVER (PARTITION BY region ORDER BY sales_amount DESC) <= 3;
 GO
 
@@ -123,7 +123,7 @@ SELECT
         ELSE 'Low'
     END AS amount_tier,
     COUNT(*) AS tier_count
-FROM sales
+FROM sales_data
 GROUP BY CASE
     WHEN sales_amount > 20000 THEN 'High'
     WHEN sales_amount > 15000 THEN 'Medium'
@@ -139,12 +139,12 @@ GO
 --
 -- Input SQL:
 --   SELECT * FROM (
---       WITH regional AS (SELECT region, SUM(amount) AS total FROM sales GROUP BY region)
+--       WITH regional AS (SELECT region, SUM(amount) AS total FROM sales_data GROUP BY region)
 --       SELECT * FROM regional WHERE total > 1000
 --   ) AS filtered
 --
 -- Rewritten to:
---   WITH regional AS (SELECT region, SUM(amount) AS total FROM sales GROUP BY region)
+--   WITH regional AS (SELECT region, SUM(amount) AS total FROM sales_data GROUP BY region)
 --   SELECT * FROM (SELECT * FROM regional WHERE total > 1000) AS filtered
 --
 -- Cleaner AST structure for execution!
@@ -159,18 +159,18 @@ GO
 -- Solution: Convert to temporary table joins (when temp table support exists)
 --
 -- Input SQL:
---   SELECT * FROM sales WHERE region IN ('East', 'West', 'North', 'South', ...)
+--   SELECT * FROM sales_data WHERE region IN ('East', 'West', 'North', 'South', ...)
 --
 -- Rewritten to (conceptually):
 --   WITH _in_list_0 AS (SELECT 'East' AS value UNION SELECT 'West' ...)
---   SELECT * FROM sales WHERE region IN (SELECT value FROM _in_list_0)
+--   SELECT * FROM sales_data WHERE region IN (SELECT value FROM _in_list_0)
 --
 -- Future optimization for large IN lists!
 
 SELECT
     region,
     SUM(sales_amount) AS total
-FROM sales
+FROM sales_data
 WHERE region IN ('East', 'West', 'North')
 GROUP BY region;
 GO
@@ -189,7 +189,7 @@ SELECT
     COUNT(*) AS deal_count,
     SUM(sales_amount) AS total_revenue,
     ROW_NUMBER() OVER (ORDER BY SUM(sales_amount) DESC) AS revenue_rank
-FROM sales
+FROM sales_data
 WHERE ROW_NUMBER() OVER (PARTITION BY region ORDER BY sales_amount DESC) <= 5
 GROUP BY UPPER(region)
 HAVING COUNT(*) > 2
@@ -225,5 +225,5 @@ GO
 --   ./target/release/sql-cli -f examples/expander_rewriters.sql --no-having-expansion
 --
 -- To test in single query mode (-q):
---   ./target/release/sql-cli -q "SELECT amount * 1.1 AS adj FROM sales WHERE adj > 1000" -d data/sales_data.csv
+--   ./target/release/sql-cli -q "SELECT amount * 1.1 AS adj FROM sales_data WHERE adj > 1000" -d data/sales_data.csv
 -- ====================================================================

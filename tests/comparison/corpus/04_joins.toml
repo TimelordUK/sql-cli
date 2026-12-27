@@ -156,10 +156,9 @@ id = "join_method_in_order_by"
 data = "null_edges.csv"
 sql = "SELECT a.id AS aid, b.id AS bid FROM null_edges a JOIN null_edges b ON a.partner_id = b.id ORDER BY b.label.contains('a') NULLS LAST, a.id"
 
-# --- The loaded table as a JOIN target after a CTE (P76) ---
+# --- The loaded table as a JOIN target after a CTE (P76, fixed) ---
 
 [[case]]
 id = "join_loaded_table_after_cte"
 data = "csq_employees.csv"
 sql = "WITH c AS (SELECT department_id AS dept, COUNT(*) AS n FROM csq_employees GROUP BY department_id) SELECT emp.last_name, c.n FROM c JOIN csq_employees emp ON emp.department_id = c.dept ORDER BY emp.employee_id"
-expect = "GAP"

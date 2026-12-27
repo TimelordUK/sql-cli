@@ -9,7 +9,7 @@ fn get_value(view: &DataView, row_idx: usize, col_idx: usize) -> DataValue {
 }
 
 fn create_test_table() -> Arc<DataTable> {
-    let mut table = DataTable::new("test_formats");
+    let mut table = DataTable::new("test");
 
     // Add columns
     table.add_column(DataColumn::new("id"));
@@ -148,7 +148,7 @@ fn test_cross_format_comparison() {
 
 #[test]
 fn test_datetime_with_different_formats() {
-    let mut table = DataTable::new("test_datetime");
+    let mut table = DataTable::new("test");
     table.add_column(DataColumn::new("id"));
     table.add_column(DataColumn::new("datetime1"));
     table.add_column(DataColumn::new("datetime2"));

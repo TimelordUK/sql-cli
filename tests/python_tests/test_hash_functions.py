@@ -46,7 +46,7 @@ def test_md5():
         temp_file = f.name
     
     try:
-        query = "SELECT text, MD5(text) as hash FROM test"
+        query = "SELECT text, MD5(text) as hash FROM data"
         results = run_query(temp_file, query)
         
         # Verify against Python's hashlib
@@ -69,7 +69,7 @@ def test_sha1():
         temp_file = f.name
     
     try:
-        query = "SELECT text, SHA1(text) as hash FROM test"
+        query = "SELECT text, SHA1(text) as hash FROM data"
         results = run_query(temp_file, query)
         
         # Verify against Python's hashlib
@@ -92,7 +92,7 @@ def test_sha256():
         temp_file = f.name
     
     try:
-        query = "SELECT text, SHA256(text) as hash FROM test"
+        query = "SELECT text, SHA256(text) as hash FROM data"
         results = run_query(temp_file, query)
         
         # Verify against Python's hashlib
@@ -115,7 +115,7 @@ def test_sha512():
         temp_file = f.name
     
     try:
-        query = "SELECT text, SHA512(text) as hash FROM test"
+        query = "SELECT text, SHA512(text) as hash FROM data"
         results = run_query(temp_file, query)
         
         # Verify against Python's hashlib
@@ -139,7 +139,7 @@ def test_null_handling():
     try:
         # Test all hash functions with NULL - should return NULL (empty in CSV)
         for func in ['MD5', 'SHA1', 'SHA256', 'SHA512']:
-            query = f"SELECT id, {func}(text) as hash FROM test WHERE id = 2"
+            query = f"SELECT id, {func}(text) as hash FROM data WHERE id = 2"
             results = run_query(temp_file, query)
             
             # NULL should return NULL (empty in CSV output)
@@ -165,7 +165,7 @@ def test_case_sensitivity():
         temp_file = f.name
     
     try:
-        query = "SELECT text, MD5(text) as hash FROM test"
+        query = "SELECT text, MD5(text) as hash FROM data"
         results = run_query(temp_file, query)
         
         # All three should have different hashes

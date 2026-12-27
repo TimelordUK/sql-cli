@@ -44,44 +44,6 @@ impl ExecutionContext {
         Self::new(Arc::new(DataTable::dual()))
     }
 
-    /// Resolve a table name to an Arc<DataTable>
-    ///
-    /// # Arguments
-    /// * `name` - Table name, which may be:
-    ///   - A temp table (starts with '#')
-    ///   - The base table name
-    ///   - "DUAL" for the special DUAL table
-    ///
-    /// # Returns
-    /// Arc<DataTable> for the requested table, or the source table as fallback
-    pub fn resolve_table(&self, name: &str) -> Arc<DataTable> {
-        if name.starts_with('#') {
-            // Temporary table lookup
-            self.temp_tables
-                .get(name)
-                .unwrap_or_else(|| self.source_table.clone())
-        } else if name.eq_ignore_ascii_case("DUAL") {
-            // Special DUAL table
-            Arc::new(DataTable::dual())
-        } else {
-            // Base source table
-            self.source_table.clone()
-        }
-    }
-
-    /// Try to resolve a table, returning an error if temp table not found
-    pub fn resolve_table_strict(&self, name: &str) -> Result<Arc<DataTable>> {
-        if name.starts_with('#') {
-            self.temp_tables
-                .get(name)
-                .ok_or_else(|| anyhow::anyhow!("Temporary table '{}' not found", name))
-        } else if name.eq_ignore_ascii_case("DUAL") {
-            Ok(Arc::new(DataTable::dual()))
-        } else {
-            Ok(self.source_table.clone())
-        }
-    }
-
     /// Store a result as a temporary table
     pub fn store_temp_table(&mut self, name: String, table: Arc<DataTable>) -> Result<()> {
         self.temp_tables.insert(name, table)
@@ -165,27 +127,7 @@ mod tests {
     }
 
     #[test]
-    fn test_resolve_source_table() {
-        let table = create_test_table("customers", 5);
-        let ctx = ExecutionContext::new(Arc::new(table));
-
-        let resolved = ctx.resolve_table("customers");
-        assert_eq!(resolved.name, "customers");
-        assert_eq!(resolved.row_count(), 5);
-    }
-
-    #[test]
-    fn test_resolve_dual_table() {
-        let table = create_test_table("test", 10);
-        let ctx = ExecutionContext::new(Arc::new(table));
-
-        let resolved = ctx.resolve_table("DUAL");
-        assert_eq!(resolved.name, "DUAL");
-        assert_eq!(resolved.row_count(), 1);
-    }
-
-    #[test]
-    fn test_store_and_resolve_temp_table() {
+    fn test_store_temp_table() {
         let base_table = create_test_table("base", 10);
         let mut ctx = ExecutionContext::new(Arc::new(base_table));
 
@@ -198,31 +140,9 @@ mod tests {
         assert!(ctx.has_temp_table("#temp1"));
         assert_eq!(ctx.temp_table_names(), vec!["#temp1"]);
 
-        // Resolve it
-        let resolved = ctx.resolve_table("#temp1");
+        let resolved = ctx.temp_tables.get("#temp1").unwrap();
         assert_eq!(resolved.name, "#temp1");
         assert_eq!(resolved.row_count(), 5);
-    }
-
-    #[test]
-    fn test_resolve_missing_temp_table_fallback() {
-        let base_table = create_test_table("base", 10);
-        let ctx = ExecutionContext::new(Arc::new(base_table));
-
-        // Should fall back to source table
-        let resolved = ctx.resolve_table("#nonexistent");
-        assert_eq!(resolved.name, "base");
-    }
-
-    #[test]
-    fn test_resolve_missing_temp_table_strict() {
-        let base_table = create_test_table("base", 10);
-        let ctx = ExecutionContext::new(Arc::new(base_table));
-
-        // Should error
-        let result = ctx.resolve_table_strict("#nonexistent");
-        assert!(result.is_err());
-        assert!(result.unwrap_err().to_string().contains("not found"));
     }
 
     #[test]

@@ -9,7 +9,7 @@
 -- Basic CTE: Create a temporary named result set
 WITH simple AS (
     SELECT a, b 
-    FROM test 
+    FROM test_simple_math 
     WHERE a <= 10
 )
 SELECT * FROM simple;
@@ -21,7 +21,7 @@ WITH calculations AS (
         b,
         a * b as product,
         a + b as sum
-    FROM test
+    FROM test_simple_math
 )
 SELECT * FROM calculations WHERE product > 500;
 
@@ -29,12 +29,12 @@ SELECT * FROM calculations WHERE product > 500;
 WITH 
     evens AS (
         SELECT a, b 
-        FROM test 
+        FROM test_simple_math 
         WHERE MOD(a, 2) = 0
     ),
     odds AS (
         SELECT a, b 
-        FROM test 
+        FROM test_simple_math 
         WHERE MOD(a, 2) = 1
     )
 SELECT * FROM evens WHERE a <= 10;
@@ -49,7 +49,7 @@ WITH categorized AS (
             WHEN a <= 15 THEN 'medium'
             ELSE 'large'
         END as size_category
-    FROM test
+    FROM test_simple_math
 )
 SELECT * FROM categorized WHERE size_category = 'medium';
 
@@ -61,7 +61,7 @@ WITH prime_factors AS (
         MOD(a, 2) = 0 as divisible_by_2,
         MOD(a, 3) = 0 as divisible_by_3,
         MOD(a, 5) = 0 as divisible_by_5
-    FROM test
+    FROM test_simple_math
 )
 SELECT * FROM prime_factors 
 WHERE divisible_by_2 = true 

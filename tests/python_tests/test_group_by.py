@@ -70,7 +70,7 @@ class TestBasicGroupBy:
     
     def test_group_by_count(self, trade_data):
         """Test GROUP BY with COUNT(*)."""
-        query = "SELECT trader, COUNT(*) as trade_count FROM test GROUP BY trader ORDER BY trader"
+        query = "SELECT trader, COUNT(*) as trade_count FROM data GROUP BY trader ORDER BY trader"
         results = run_sql_query(trade_data, query)
         
         # Expected results
@@ -87,7 +87,7 @@ class TestBasicGroupBy:
     
     def test_group_by_sum(self, trade_data):
         """Test GROUP BY with SUM."""
-        query = "SELECT trader, SUM(quantity) as total_qty FROM test GROUP BY trader ORDER BY trader"
+        query = "SELECT trader, SUM(quantity) as total_qty FROM data GROUP BY trader ORDER BY trader"
         results = run_sql_query(trade_data, query)
         
         expected = [
@@ -103,7 +103,7 @@ class TestBasicGroupBy:
     
     def test_group_by_avg(self, trade_data):
         """Test GROUP BY with AVG."""
-        query = "SELECT trader, AVG(price) as avg_price FROM test GROUP BY trader ORDER BY trader"
+        query = "SELECT trader, AVG(price) as avg_price FROM data GROUP BY trader ORDER BY trader"
         results = run_sql_query(trade_data, query)
         
         expected = [
@@ -119,7 +119,7 @@ class TestBasicGroupBy:
     
     def test_group_by_min_max(self, trade_data):
         """Test GROUP BY with MIN and MAX."""
-        query = "SELECT book, MIN(price) as min_price, MAX(price) as max_price FROM test GROUP BY book ORDER BY book"
+        query = "SELECT book, MIN(price) as min_price, MAX(price) as max_price FROM data GROUP BY book ORDER BY book"
         results = run_sql_query(trade_data, query)
         
         expected = [
@@ -154,7 +154,7 @@ class TestMultiColumnGroupBy:
     
     def test_multi_column_group_by(self, trade_data):
         """Test GROUP BY with multiple columns."""
-        query = "SELECT trader, book, COUNT(*) as count, SUM(quantity) as total FROM test GROUP BY trader, book ORDER BY trader, book"
+        query = "SELECT trader, book, COUNT(*) as count, SUM(quantity) as total FROM data GROUP BY trader, book ORDER BY trader, book"
         results = run_sql_query(trade_data, query)
         
         expected = [
@@ -173,7 +173,7 @@ class TestMultiColumnGroupBy:
     
     def test_group_by_with_expressions(self, trade_data):
         """Test GROUP BY with expressions in aggregates."""
-        query = "SELECT trader, SUM(quantity * price) as total_value FROM test GROUP BY trader ORDER BY trader"
+        query = "SELECT trader, SUM(quantity * price) as total_value FROM data GROUP BY trader ORDER BY trader"
         results = run_sql_query(trade_data, query)
         
         # Calculate expected values
@@ -211,7 +211,7 @@ class TestGroupByWithWhere:
     
     def test_group_by_with_where(self, trade_data):
         """Test GROUP BY with WHERE clause."""
-        query = "SELECT trader, SUM(quantity) as total FROM test WHERE price > 50 GROUP BY trader ORDER BY trader"
+        query = "SELECT trader, SUM(quantity) as total FROM data WHERE price > 50 GROUP BY trader ORDER BY trader"
         results = run_sql_query(trade_data, query)
         
         # Only trades with price > 50: Alice(100), Bob(200,250), Charlie(175)
@@ -228,7 +228,7 @@ class TestGroupByWithWhere:
     
     def test_group_by_specific_book(self, trade_data):
         """Test GROUP BY filtering for specific book."""
-        query = "SELECT trader, COUNT(*) as count FROM test WHERE book = 'BookA' GROUP BY trader ORDER BY trader"
+        query = "SELECT trader, COUNT(*) as count FROM data WHERE book = 'BookA' GROUP BY trader ORDER BY trader"
         results = run_sql_query(trade_data, query)
         
         expected = [
@@ -270,7 +270,7 @@ class TestGroupByEdgeCases:
             csv_file = f.name
         
         try:
-            query = "SELECT category, COUNT(*) as count, SUM(value) as total FROM test GROUP BY category"
+            query = "SELECT category, COUNT(*) as count, SUM(value) as total FROM data GROUP BY category"
             results = run_sql_query(csv_file, query)
             
             assert len(results) == 1
@@ -292,7 +292,7 @@ class TestGroupByEdgeCases:
             csv_file = f.name
         
         try:
-            query = "SELECT category, COUNT(*) as count FROM test GROUP BY category ORDER BY category"
+            query = "SELECT category, COUNT(*) as count FROM data GROUP BY category ORDER BY category"
             results = run_sql_query(csv_file, query)
             
             # Should have two groups: empty string and "A"
@@ -336,7 +336,7 @@ class TestComplexGroupBy:
     
     def test_three_column_group_by(self, sales_data):
         """Test GROUP BY with three columns."""
-        query = "SELECT date, region, product, SUM(quantity) as total_qty FROM test GROUP BY date, region, product ORDER BY date, region, product"
+        query = "SELECT date, region, product, SUM(quantity) as total_qty FROM data GROUP BY date, region, product ORDER BY date, region, product"
         results = run_sql_query(sales_data, query)
         
         expected = [
@@ -362,7 +362,7 @@ class TestComplexGroupBy:
                          SUM(quantity) as total_qty,
                          SUM(revenue) as total_revenue,
                          AVG(revenue) as avg_revenue
-                  FROM test 
+                  FROM data 
                   GROUP BY region 
                   ORDER BY region"""
         results = run_sql_query(sales_data, query)

@@ -5,7 +5,7 @@ WITH
             name,
             type,
             GRAVITY_SOLAR_BODY(name) AS gravity
-        FROM test
+        FROM solar_system
         WHERE type != 'Star'
     ),
     stage2 AS (
@@ -43,7 +43,7 @@ WITH
             name,
             type,
             GRAVITY_SOLAR_BODY(name) AS gravity
-        FROM test
+        FROM solar_system
         WHERE type IN ('Terrestrial', 'Gas Giant', 'Ice Giant', 'Dwarf Planet')
     ),
     ranked AS (
@@ -70,7 +70,7 @@ WITH
             name,
             type,
             MOONS_SOLAR_BODY(name) AS moon_count
-        FROM test
+        FROM solar_system
         WHERE type != 'Star' AND type != 'Moon'
     ),
     categorized AS (

@@ -84,3 +84,114 @@ data = "international_sales.csv"
 sql = "WITH z AS (SELECT region, amount * 2 AS d FROM international_sales) SELECT region, d FROM z ORDER BY region, d"
 # Control for P38: arithmetic inside a CTE with no subquery. AGREEs, so CTE
 # SELECT-list arithmetic is not broken in general -- only the ScalarSubquery arm.
+
+# --- Each arm reads its own FROM (P77) ---
+# Every arm used to read the first arm's table.
+
+[[case]]
+id = "union_all_of_two_ctes"
+data = "csq_departments.csv"
+sql = "WITH a AS (SELECT 1 AS x), b AS (SELECT 2 AS x) SELECT x FROM a UNION ALL SELECT x FROM b"
+
+[[case]]
+id = "union_all_three_arms"
+data = "csq_departments.csv"
+sql = "WITH a AS (SELECT 1 AS x), b AS (SELECT 2 AS x), c AS (SELECT 3 AS x) SELECT x FROM a UNION ALL SELECT x FROM b UNION ALL SELECT x FROM c"
+
+[[case]]
+id = "union_all_cte_then_table"
+data = "csq_departments.csv"
+sql = "WITH a AS (SELECT 1 AS department_id) SELECT department_id FROM a UNION ALL SELECT department_id FROM csq_departments"
+
+[[case]]
+id = "union_all_arm_without_from"
+data = "csq_departments.csv"
+sql = "SELECT department_id FROM csq_departments UNION ALL SELECT 999"
+# One extra row, not one per row of the table.
+
+[[case]]
+id = "union_all_arm_is_derived"
+data = "csq_departments.csv"
+sql = "SELECT department_id FROM csq_departments WHERE department_id = 101 UNION ALL SELECT d FROM (SELECT 7 AS d) z"
+
+[[case]]
+id = "except_two_ctes"
+data = "csq_departments.csv"
+sql = "WITH a AS (SELECT 1 AS x), b AS (SELECT 2 AS x) SELECT x FROM a EXCEPT SELECT x FROM b"
+
+[[case]]
+id = "intersect_two_ctes"
+data = "csq_departments.csv"
+sql = "WITH a AS (SELECT 1 AS x), b AS (SELECT 2 AS x) SELECT x FROM a INTERSECT SELECT x FROM b"
+
+# --- What follows the last arm belongs to the whole (P78) ---
+
+[[case]]
+id = "union_order_by_limit"
+data = "csq_departments.csv"
+sql = "SELECT department_id FROM csq_departments UNION ALL SELECT department_id FROM csq_departments ORDER BY department_id LIMIT 3"
+# ORDER BY and LIMIT go to the last arm only.
+expect = "DIFFER"
+
+[[case]]
+id = "except_twice"
+data = "csq_departments.csv"
+sql = "WITH a AS (SELECT 1 AS x), b AS (SELECT 1 AS x), c AS (SELECT 1 AS x) SELECT x FROM a EXCEPT SELECT x FROM b EXCEPT SELECT x FROM c"
+# Read as a EXCEPT (b EXCEPT c).
+expect = "DIFFER"
+
+# --- An unknown table is an error (P70) ---
+# It used to read the loaded file.
+
+[[case]]
+id = "unknown_table_after_cte"
+data = "csq_departments.csv"
+sql = "WITH correct AS (SELECT department_id FROM csq_departments) SELECT * FROM not_correct"
+expect = "BOTH_ERR"
+
+[[case]]
+id = "unknown_table"
+data = "csq_departments.csv"
+sql = "SELECT * FROM nope"
+expect = "BOTH_ERR"
+
+[[case]]
+id = "unknown_table_in_cte"
+data = "csq_departments.csv"
+sql = "WITH a AS (SELECT * FROM nope) SELECT * FROM a"
+expect = "BOTH_ERR"
+
+[[case]]
+id = "unknown_table_in_derived"
+data = "csq_departments.csv"
+sql = "SELECT * FROM (SELECT * FROM nope) x"
+expect = "BOTH_ERR"
+
+[[case]]
+id = "unknown_table_in_subquery"
+data = "csq_departments.csv"
+sql = "SELECT department_id FROM csq_departments WHERE department_id IN (SELECT department_id FROM nope)"
+expect = "BOTH_ERR"
+
+[[case]]
+id = "unknown_table_in_exists"
+data = "csq_departments.csv"
+sql = "SELECT department_id FROM csq_departments WHERE EXISTS (SELECT 1 FROM nope)"
+expect = "BOTH_ERR"
+
+[[case]]
+id = "unknown_table_in_union_arm"
+data = "csq_departments.csv"
+sql = "SELECT department_id FROM csq_departments UNION ALL SELECT department_id FROM nope"
+expect = "BOTH_ERR"
+
+[[case]]
+id = "unknown_table_in_join"
+data = "csq_departments.csv"
+sql = "SELECT d.department_id FROM csq_departments d JOIN nope n ON n.department_id = d.department_id"
+expect = "BOTH_ERR"
+
+[[case]]
+id = "table_names_ignore_case"
+data = "csq_departments.csv"
+sql = "WITH correct AS (SELECT department_id FROM csq_departments) SELECT c.department_id FROM Correct c JOIN CSQ_Departments d ON d.department_id = c.department_id ORDER BY 1"

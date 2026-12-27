@@ -225,11 +225,9 @@ impl QueryExecutionService {
 
         let no_from_clause = statement.from_table.is_none();
 
-        // 1. Get the source DataTable - use DUAL for special cases
-        let source_table = if uses_dual || no_from_clause {
-            info!("QueryExecutionService: Using DUAL table for expression evaluation");
-            crate::data::datatable::DataTable::dual()
-        } else if let Some(original) = original_source {
+        // 1. Get the loaded table. The engine picks DUAL itself where a query needs it,
+        // and a subquery may still name the file.
+        let source_table = if let Some(original) = original_source {
             // Use the original unmodified DataTable for queries
             info!(
                 "QueryExecutionService: Using original source with {} columns: {:?}",
@@ -253,6 +251,9 @@ impl QueryExecutionService {
                 view.source().column_count()
             );
             view.source().clone()
+        } else if uses_dual || no_from_clause {
+            info!("QueryExecutionService: Using DUAL table for expression evaluation");
+            crate::data::datatable::DataTable::dual()
         } else {
             return Err(anyhow::anyhow!("No data loaded"));
         };
