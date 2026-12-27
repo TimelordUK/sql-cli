@@ -278,12 +278,6 @@ jobs:
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             artifact: sql-cli-windows-x64
-          - os: macos-latest
-            target: x86_64-apple-darwin
-            artifact: sql-cli-macos-x64
-          - os: macos-latest
-            target: aarch64-apple-darwin
-            artifact: sql-cli-macos-arm64
     
     runs-on: ${{ matrix.os }}
     
@@ -364,5 +358,43 @@ jobs:
         prerelease: false
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # Runs after the release and adds to it, so that a Mac runner that never starts
+  # cannot hold up a version that is already tagged. If it does not start, re-run
+  # this job alone.
+  build-macos:
+    name: Add macOS Binaries
+    needs: [prepare-release, release]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-apple-darwin
+            artifact: sql-cli-macos-x64
+          - target: aarch64-apple-darwin
+            artifact: sql-cli-macos-arm64
+    runs-on: macos-latest
+
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        ref: v${{ needs.prepare-release.outputs.new_version }}
+
+    - name: Set up Rust
+      uses: actions-rs/toolchain@v1
+      with:
+        toolchain: stable
+        target: ${{ matrix.target }}
+        override: true
+
+    - name: Build Release
+      run: cargo build --release --target ${{ matrix.target }}
+
+    - name: Add to the GitHub Release
+      run: |
+        cp target/${{ matrix.target }}/release/sql-cli ${{ matrix.artifact }}
+        gh release upload "v${{ needs.prepare-release.outputs.new_version }}" ${{ matrix.artifact }} --clobber
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
 # Chocolatey is published separately and by hand: see publish-chocolatey.yml.

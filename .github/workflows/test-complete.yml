@@ -10,12 +10,13 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # Rust tests on multiple platforms
+  # Not on macOS: since 2026-12-25 its runners often never start, and every job
+  # below waits for this one. Mac binaries are still built for each release.
   rust-tests:
     name: Rust Tests (${{ matrix.os }})
     strategy:
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     
     steps:
