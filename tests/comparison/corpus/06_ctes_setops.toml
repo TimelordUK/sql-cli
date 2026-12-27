@@ -130,15 +130,165 @@ sql = "WITH a AS (SELECT 1 AS x), b AS (SELECT 2 AS x) SELECT x FROM a INTERSECT
 id = "union_order_by_limit"
 data = "csq_departments.csv"
 sql = "SELECT department_id FROM csq_departments UNION ALL SELECT department_id FROM csq_departments ORDER BY department_id LIMIT 3"
-# ORDER BY and LIMIT go to the last arm only.
-expect = "DIFFER"
 
 [[case]]
 id = "except_twice"
 data = "csq_departments.csv"
 sql = "WITH a AS (SELECT 1 AS x), b AS (SELECT 1 AS x), c AS (SELECT 1 AS x) SELECT x FROM a EXCEPT SELECT x FROM b EXCEPT SELECT x FROM c"
-# Read as a EXCEPT (b EXCEPT c).
-expect = "DIFFER"
+
+[[case]]
+id = "setop_order_only"
+data = "csq_departments.csv"
+sql = "WITH a AS (SELECT 1 AS x UNION ALL SELECT 2 UNION ALL SELECT 2), b AS (SELECT 2 AS x UNION ALL SELECT 3), c AS (SELECT 2 AS x UNION ALL SELECT 4) SELECT x FROM a UNION SELECT x FROM b ORDER BY x DESC"
+
+[[case]]
+id = "setop_limit_offset"
+data = "csq_departments.csv"
+sql = "WITH a AS (SELECT 1 AS x UNION ALL SELECT 2 UNION ALL SELECT 2), b AS (SELECT 2 AS x UNION ALL SELECT 3), c AS (SELECT 2 AS x UNION ALL SELECT 4) SELECT x FROM a UNION ALL SELECT x FROM b ORDER BY x LIMIT 2 OFFSET 1"
+
+[[case]]
+id = "setop_order_ordinal"
+data = "csq_departments.csv"
+sql = "WITH a AS (SELECT 1 AS x UNION ALL SELECT 2 UNION ALL SELECT 2), b AS (SELECT 2 AS x UNION ALL SELECT 3), c AS (SELECT 2 AS x UNION ALL SELECT 4) SELECT x FROM a UNION ALL SELECT x FROM b ORDER BY 1 DESC"
+
+[[case]]
+id = "setop_order_nulls"
+data = "csq_departments.csv"
+sql = "WITH a AS (SELECT 1 AS x UNION ALL SELECT 2 UNION ALL SELECT 2), b AS (SELECT 2 AS x UNION ALL SELECT 3), c AS (SELECT 2 AS x UNION ALL SELECT 4) SELECT x FROM a UNION ALL SELECT NULL ORDER BY x DESC NULLS LAST"
+
+[[case]]
+id = "setop_order_first_alias"
+data = "csq_departments.csv"
+sql = "WITH a AS (SELECT 1 AS x UNION ALL SELECT 2 UNION ALL SELECT 2), b AS (SELECT 2 AS x UNION ALL SELECT 3), c AS (SELECT 2 AS x UNION ALL SELECT 4) SELECT x AS y FROM a UNION ALL SELECT x FROM b ORDER BY y"
+
+[[case]]
+id = "setop_order_second_name"
+data = "csq_departments.csv"
+sql = "WITH a AS (SELECT 1 AS x UNION ALL SELECT 2 UNION ALL SELECT 2), b AS (SELECT 2 AS x UNION ALL SELECT 3), c AS (SELECT 2 AS x UNION ALL SELECT 4) SELECT x AS y FROM a UNION ALL SELECT x AS z FROM b ORDER BY z"
+
+[[case]]
+id = "setop_order_missing"
+data = "csq_departments.csv"
+sql = "SELECT department_id FROM csq_departments UNION ALL SELECT department_id FROM csq_departments ORDER BY department_name"
+expect = "BOTH_ERR"
+
+[[case]]
+id = "setop_order_expr"
+data = "csq_departments.csv"
+sql = "WITH a AS (SELECT 1 AS x UNION ALL SELECT 2 UNION ALL SELECT 2), b AS (SELECT 2 AS x UNION ALL SELECT 3), c AS (SELECT 2 AS x UNION ALL SELECT 4) SELECT x FROM a UNION ALL SELECT x FROM b ORDER BY x * -1"
+expect = "BOTH_ERR"
+
+[[case]]
+id = "setop_except_except"
+data = "csq_departments.csv"
+sql = "WITH a AS (SELECT 1 AS x UNION ALL SELECT 2 UNION ALL SELECT 2), b AS (SELECT 2 AS x UNION ALL SELECT 3), c AS (SELECT 2 AS x UNION ALL SELECT 4) SELECT x FROM a EXCEPT SELECT x FROM b EXCEPT SELECT x FROM c"
+
+[[case]]
+id = "setop_except_union"
+data = "csq_departments.csv"
+sql = "WITH a AS (SELECT 1 AS x UNION ALL SELECT 2 UNION ALL SELECT 2), b AS (SELECT 2 AS x UNION ALL SELECT 3), c AS (SELECT 2 AS x UNION ALL SELECT 4) SELECT x FROM a EXCEPT SELECT x FROM b UNION ALL SELECT x FROM c ORDER BY x"
+
+[[case]]
+id = "setop_union_unionall"
+data = "csq_departments.csv"
+sql = "WITH a AS (SELECT 1 AS x UNION ALL SELECT 2 UNION ALL SELECT 2), b AS (SELECT 2 AS x UNION ALL SELECT 3), c AS (SELECT 2 AS x UNION ALL SELECT 4) SELECT x FROM a UNION SELECT x FROM b UNION ALL SELECT x FROM c ORDER BY x"
+
+[[case]]
+id = "setop_unionall_union"
+data = "csq_departments.csv"
+sql = "WITH a AS (SELECT 1 AS x UNION ALL SELECT 2 UNION ALL SELECT 2), b AS (SELECT 2 AS x UNION ALL SELECT 3), c AS (SELECT 2 AS x UNION ALL SELECT 4) SELECT x FROM a UNION ALL SELECT x FROM b UNION SELECT x FROM c ORDER BY x"
+
+[[case]]
+id = "setop_union_intersect"
+data = "csq_departments.csv"
+sql = "WITH a AS (SELECT 1 AS x UNION ALL SELECT 2 UNION ALL SELECT 2), b AS (SELECT 2 AS x UNION ALL SELECT 3), c AS (SELECT 2 AS x UNION ALL SELECT 4) SELECT x FROM a UNION ALL SELECT x FROM b INTERSECT SELECT x FROM c ORDER BY x"
+
+[[case]]
+id = "setop_intersect_union"
+data = "csq_departments.csv"
+sql = "WITH a AS (SELECT 1 AS x UNION ALL SELECT 2 UNION ALL SELECT 2), b AS (SELECT 2 AS x UNION ALL SELECT 3), c AS (SELECT 2 AS x UNION ALL SELECT 4) SELECT x FROM a INTERSECT SELECT x FROM b UNION ALL SELECT x FROM c ORDER BY x"
+
+[[case]]
+id = "setop_except_intersect"
+data = "csq_departments.csv"
+sql = "WITH a AS (SELECT 1 AS x UNION ALL SELECT 2 UNION ALL SELECT 2), b AS (SELECT 2 AS x UNION ALL SELECT 3), c AS (SELECT 2 AS x UNION ALL SELECT 4) SELECT x FROM a EXCEPT SELECT x FROM b INTERSECT SELECT x FROM c ORDER BY x"
+
+[[case]]
+id = "setop_union_int_union"
+data = "csq_departments.csv"
+sql = "WITH a AS (SELECT 1 AS x UNION ALL SELECT 2 UNION ALL SELECT 2), b AS (SELECT 2 AS x UNION ALL SELECT 3), c AS (SELECT 2 AS x UNION ALL SELECT 4) SELECT x FROM a UNION ALL SELECT x FROM b INTERSECT SELECT x FROM c UNION ALL SELECT x FROM b ORDER BY x"
+
+[[case]]
+id = "setop_inner_limit"
+data = "csq_departments.csv"
+sql = "WITH a AS (SELECT 1 AS x UNION ALL SELECT 2 UNION ALL SELECT 2), b AS (SELECT 2 AS x UNION ALL SELECT 3), c AS (SELECT 2 AS x UNION ALL SELECT 4) SELECT x FROM a LIMIT 1 UNION ALL SELECT x FROM b"
+expect = "BOTH_ERR"
+
+[[case]]
+id = "setop_mid_limit"
+data = "csq_departments.csv"
+sql = "WITH a AS (SELECT 1 AS x UNION ALL SELECT 2 UNION ALL SELECT 2), b AS (SELECT 2 AS x UNION ALL SELECT 3), c AS (SELECT 2 AS x UNION ALL SELECT 4) SELECT x FROM a UNION ALL SELECT x FROM b LIMIT 1 UNION ALL SELECT x FROM c"
+expect = "BOTH_ERR"
+
+[[case]]
+id = "setop_in_cte"
+data = "csq_departments.csv"
+sql = "WITH a AS (SELECT 1 AS x UNION ALL SELECT 2 UNION ALL SELECT 2), b AS (SELECT 2 AS x UNION ALL SELECT 3), c AS (SELECT 2 AS x UNION ALL SELECT 4) , u AS (SELECT x FROM a UNION ALL SELECT x FROM b ORDER BY x DESC LIMIT 2) SELECT x FROM u ORDER BY x"
+
+[[case]]
+id = "setop_in_derived"
+data = "csq_departments.csv"
+sql = "WITH a AS (SELECT 1 AS x UNION ALL SELECT 2 UNION ALL SELECT 2), b AS (SELECT 2 AS x UNION ALL SELECT 3), c AS (SELECT 2 AS x UNION ALL SELECT 4) SELECT SUM(x) AS s FROM (SELECT x FROM a UNION ALL SELECT x FROM b ORDER BY x LIMIT 2) z"
+
+[[case]]
+id = "setop_in_subquery"
+data = "csq_departments.csv"
+sql = "SELECT department_id FROM csq_departments WHERE department_id IN (SELECT 101 UNION ALL SELECT 104 ORDER BY 1 LIMIT 1)"
+
+[[case]]
+id = "setop_group_arm"
+data = "csq_departments.csv"
+sql = "SELECT department_id AS d, COUNT(*) AS n FROM csq_departments GROUP BY department_id HAVING COUNT(*) > 0 UNION ALL SELECT 0, 0 ORDER BY d LIMIT 3"
+
+[[case]]
+id = "setop_group_order_agg"
+data = "csq_departments.csv"
+sql = "SELECT department_id AS d, COUNT(*) AS n FROM csq_departments GROUP BY department_id UNION ALL SELECT 0, 5 ORDER BY n DESC, d LIMIT 2"
+
+[[case]]
+id = "setop_window_arm"
+data = "csq_departments.csv"
+sql = "SELECT department_id AS d, ROW_NUMBER() OVER (ORDER BY department_id) AS n FROM csq_departments UNION ALL SELECT 0, 9 ORDER BY n DESC LIMIT 2"
+
+[[case]]
+id = "setop_qualify_arm"
+data = "csq_departments.csv"
+sql = "SELECT department_id AS d, ROW_NUMBER() OVER (ORDER BY department_id) AS n FROM csq_departments QUALIFY n <= 2 UNION ALL SELECT 0, 9 ORDER BY d"
+
+[[case]]
+id = "setop_expr_lift"
+data = "csq_departments.csv"
+sql = "SELECT department_id AS d, SUM(department_id) OVER (ORDER BY department_id) * 2 AS n FROM csq_departments UNION ALL SELECT 0, 9 ORDER BY d LIMIT 2"
+
+[[case]]
+id = "setop_star"
+data = "csq_departments.csv"
+sql = "SELECT * FROM csq_departments UNION ALL SELECT * FROM csq_departments ORDER BY department_name, department_id LIMIT 3"
+
+[[case]]
+id = "setop_limit_zero"
+data = "csq_departments.csv"
+sql = "WITH a AS (SELECT 1 AS x UNION ALL SELECT 2 UNION ALL SELECT 2), b AS (SELECT 2 AS x UNION ALL SELECT 3), c AS (SELECT 2 AS x UNION ALL SELECT 4) SELECT x FROM a UNION ALL SELECT x FROM b LIMIT 0"
+
+[[case]]
+id = "setop_join_arm"
+data = "csq_departments.csv"
+sql = "SELECT p.department_name AS n FROM csq_departments p JOIN csq_departments q ON p.department_id=q.department_id UNION SELECT 'AAA' ORDER BY n LIMIT 2"
+
+[[case]]
+id = "setop_distinct_arm"
+data = "csq_departments.csv"
+sql = "WITH a AS (SELECT 1 AS x UNION ALL SELECT 2 UNION ALL SELECT 2), b AS (SELECT 2 AS x UNION ALL SELECT 3), c AS (SELECT 2 AS x UNION ALL SELECT 4) SELECT DISTINCT x FROM a UNION ALL SELECT x FROM b ORDER BY x"
 
 # --- An unknown table is an error (P70) ---
 # It used to read the loaded file.

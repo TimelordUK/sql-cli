@@ -47,6 +47,19 @@
     },
     {
       "fruit": "banana"
+    },
+    {
+      "fruit": "banana"
+    }
+  ],
+  [
+    {
+      "fruit": "banana",
+      "qty": 7
+    },
+    {
+      "fruit": "cherry",
+      "qty": 5
     }
   ]
 ]

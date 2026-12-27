@@ -1711,7 +1711,7 @@ WHERE amount > (
 );
 ```
 
-- **Set Operations**: `UNION`, `INTERSECT`, `EXCEPT` - Combine query results
+- **Set Operations**: `UNION`, `INTERSECT`, `EXCEPT` - Combine query results; `ORDER BY` and `LIMIT` after the last one apply to the whole
 - **Subquery Types**: Scalar, IN/EXISTS, correlated subqueries supported
 - **Common Table Expressions (CTEs)**: Complex multi-stage queries with labeled results
 

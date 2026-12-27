@@ -40,7 +40,8 @@ SELECT 'Sum' as operation, 5 + 5 as result;
 GO
 
 -- Example 5: Mixed UNION and UNION ALL
--- If ANY operation is UNION (not ALL), entire result is deduplicated
+-- They run in order: UNION removes the duplicates so far, and a later UNION ALL
+-- can add more, so banana appears twice
 SELECT 'apple' as fruit
 UNION
 SELECT 'apple' as fruit
@@ -57,3 +58,14 @@ GO
 -- - All queries must have the same number of columns
 -- - Column names come from the first query
 -- - Use UNION when you need unique results, UNION ALL when duplicates are okay
+
+-- Example 6: Sorting and limiting the combined rows
+-- ORDER BY and LIMIT go after the last SELECT and apply to the whole result
+SELECT 'apple' as fruit, 3 as qty
+UNION ALL
+SELECT 'banana' as fruit, 7 as qty
+UNION ALL
+SELECT 'cherry' as fruit, 5 as qty
+ORDER BY qty DESC
+LIMIT 2;
+GO

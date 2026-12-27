@@ -254,7 +254,9 @@ impl OrderByAliasTransformer {
 
     /// Apply ORDER BY alias rewriting to a single statement (no recursion).
     fn apply_rewrite(&mut self, stmt: &mut SelectStatement) {
-        if stmt.order_by.is_none() {
+        // After a UNION, ORDER BY sorts the combined rows, so it can only name output
+        // columns. A hidden column would also be one too many for the other SELECTs.
+        if stmt.order_by.is_none() || !stmt.set_operations.is_empty() {
             return;
         }
 

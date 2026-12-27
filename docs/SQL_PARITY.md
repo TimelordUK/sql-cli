@@ -65,8 +65,8 @@ session apiece to fix properly, so **discovery is paused and the effort moves to
 picking them off**. Widen the corpus again when the open list is short, or
 opportunistically when a fix needs a case that doesn't exist yet.
 
-Corpus coverage today: tiers 01–10 and 12, **323 cases** (269 AGREE / 4 DIFFER /
-32 GAP / 1 OURS_ONLY / 17 BOTH_ERR as of 2026-12-27, after [P70](#p70), [P76](#p76), [P77](#p77), [P3](#p3) step 3, [P71](#p71) and [P72](#p72); before that `EXISTS` ([P3](#p3) step 2) and [P69](#p69); before that [P60](#p60),
+Corpus coverage today: tiers 01–10 and 12, **354 cases** (297 AGREE / 3 DIFFER /
+32 GAP / 1 OURS_ONLY / 21 BOTH_ERR as of 2026-12-27, after [P78](#p78), [P70](#p70), [P76](#p76), [P77](#p77), [P3](#p3) step 3, [P71](#p71) and [P72](#p72); before that `EXISTS` ([P3](#p3) step 2) and [P69](#p69); before that [P60](#p60),
 [P66](#p66), [P14](#p14), [P22](#p22), [P23](#p23), [P32](#p32), [P47](#p47) and [P65](#p65); before that,
 2026-10-10, [P63](#p63) and
 [P64](#p64) fixed the single-equality hash join's RIGHT layout and its operand
@@ -111,7 +111,8 @@ Suggested fix order, by silent blast radius:
 | next | [P74](#p74) an aggregate in HAVING is wrong inside a subquery | Silent, in a common shape: `IN (SELECT k … GROUP BY k HAVING COUNT(*) > 1)` finds nothing |
 | next | [P73](#p73) no subquery works inside a CTE, derived table or UNION arm | An error, but a wide gap, and [P3](#p3) step 4 wants it closed first |
 | ~~decide~~ | ~~[P70](#p70) unknown table reads the loaded file~~ | ✅ **Fixed 2026-12-27**, with [P76](#p76) and [P77](#p77) |
-| next | [P78](#p78) ORDER BY / LIMIT after a UNION go to the last arm | Silent, in a common shape |
+| ~~next~~ | ~~[P78](#p78) ORDER BY / LIMIT after a UNION go to the last arm~~ | ✅ **Fixed 2026-12-27**. Found [P79](#p79) |
+| next | [P79](#p79) OFFSET without LIMIT is ignored | Silent, and a small fix |
 | 10b | [P39](#p39) `x/0` errors, voiding the whole statement | Hard error like row 10, but the only one whose blast radius is the *query* rather than the cell. Settle the four inconsistent call sites as one decision; it currently has no live probe (see the entry) |
 | 11 | [P35](#p35), [P36](#p36), [P43](#p43) | Not parity obligations — a DuckDB extension, a naming difference, and a `RANGE` endpoint convention. Decide *whether*, not just when. P43 is the one with a migration cost attached, so it wants deciding before it accumulates more callers |
 | 12 | [P40](#p40) a generator's args can't reference columns | Hard error and loudly signposted, so last by blast radius. **Piece 1 (the message) shipped 2026-09-06** after it misdirected a second investigation; pieces 2 (resolve args against the real table) and 3 (row-wise explode) remain, and the explode feature still waits on the `UNNEST` decision |
@@ -3088,15 +3089,35 @@ out of date.
 - **Found:** 2026-12-27, fixing [P70](#p70).
 
 ### P78 — What follows the last arm of a UNION belongs to that arm only
-- **Status:** 🔴 OPEN — **silent**
-- **Corpus:** `06_ctes_setops.toml :: union_order_by_limit`, `except_twice`
-  (both DIFFER)
-- **Observed:** `a UNION ALL b ORDER BY x LIMIT 3` sorts and limits `b`, then adds
-  it to all of `a`. `a EXCEPT b EXCEPT c` is read as `a EXCEPT (b EXCEPT c)`.
-- **Cause:** `parse_set_operations` parses the next arm as a full SELECT, which
-  takes ORDER BY, LIMIT and any further set operation with it.
-- **Fix idea:** keep the arms as a flat list, and give the tail to the whole.
+- **Status:** ✅ FIXED 2026-12-27
+- **Corpus:** `06_ctes_setops.toml :: setop_*`, `union_order_by_limit`,
+  `except_twice`
+- **Observed:** `a UNION ALL b ORDER BY x LIMIT 3` sorted and limited `b`, then
+  added it to all of `a`. `a EXCEPT b EXCEPT c` was read as
+  `a EXCEPT (b EXCEPT c)`. `ORDER BY` a name only the first arm has was an error.
+- **Cause:** each arm was parsed as a full SELECT, which took ORDER BY, LIMIT and
+  any further set operation with it.
+- **Second cause:** `UNION` removed duplicates once, at the very end, so
+  `a UNION b UNION ALL c` lost rows. `examples/union.sql` recorded that as the
+  rule.
+- **Fix:** `parse_select_arm` stops where ORDER BY could start. The arms are a
+  flat list on the first SELECT, which also holds the ORDER BY, LIMIT, OFFSET and
+  INTO of the whole. Operations run left to right, each removing its own
+  duplicates. INTERSECT binds tighter, so `a UNION b INTERSECT c` nests `c`
+  under `b`.
+- **As in DuckDB:** ORDER BY after a UNION can name an output column (by any
+  arm's name for it) or a position, but not an expression. ORDER BY or LIMIT
+  *before* a UNION is now an error that says to use a derived table; it used to
+  be accepted.
 - **Found:** 2026-12-27, fixing [P77](#p77).
+
+### P79 — OFFSET without LIMIT is ignored
+- **Status:** 🔴 OPEN — **silent**
+- **Corpus:** `08_ordering.toml :: offset_without_limit` (DIFFER)
+- **Observed:** `SELECT id FROM t ORDER BY id OFFSET 3` returns every row.
+- **Cause:** `apply_order_and_limit` in `query_engine.rs` reads OFFSET only when
+  there is a LIMIT.
+- **Found:** 2026-12-27, fixing [P78](#p78).
 
 ---
 
