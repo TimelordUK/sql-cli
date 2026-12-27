@@ -1,7 +1,8 @@
 # Comment Preservation - Implementation Complete! 🎉
 
 **Date**: 2025-10-20
-**Status**: ✅ All 4 phases complete
+**Status**: Phases 1-4 complete. Phase 5 (comments inside a query) was never
+built, and such a query is refused: see F1 in `FORMATTER_FIDELITY.md`
 
 ## Summary
 

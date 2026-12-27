@@ -394,6 +394,9 @@ The script parser is basic - it chunks on `GO` statements, so proper formatting 
   (*what can we point the tool at?*): `processes()` and the family to follow.
   Each source is one `TableGenerator` with a fixed, platform-independent column
   set, behind the `system-tables` feature.
+- **`docs/FORMATTER_FIDELITY.md`** — F-numbered log of what the formatter loses
+  (*does formatting change the query?*). Backed by
+  `tests/formatter_roundtrip_tests.rs`.
 
 ### Code
 - Function Registry: `src/sql/functions/mod.rs`
