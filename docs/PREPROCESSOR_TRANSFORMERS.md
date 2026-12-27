@@ -58,67 +58,12 @@ WHERE _expr_0 <= 3
 
 ---
 
-### 2. WHERE Alias Expander (`WhereAliasExpander`)
+### 2 and 3. WHERE and GROUP BY aliases (no longer transformers)
 
-**Purpose:** Allows using SELECT column aliases in WHERE clauses
-
-**Flag:** `--no-where-expansion` (disable)
-
-**What it does:**
-- Finds alias references in WHERE clause
-- Replaces them with the original expression from SELECT
-
-**Example:**
-```sql
--- Input
-SELECT sales_amount * 1.1 AS adjusted, region
-FROM sales
-WHERE adjusted > 15000
-
--- Rewritten to
-SELECT sales_amount * 1.1 AS adjusted, region
-FROM sales
-WHERE (sales_amount * 1.1) > 15000
-```
-
-**Why it matters:**
-- Standard SQL feature that most engines don't support natively
-- Makes queries more readable (define expression once, use multiple times)
-- Reduces duplication
-
-**Status:** ✅ Implemented, enabled by default
-
----
-
-### 3. GROUP BY Alias Expander (`GroupByAliasExpander`)
-
-**Purpose:** Allows using SELECT column aliases in GROUP BY clauses
-
-**Flag:** `--no-group-by-expansion` (disable)
-
-**What it does:**
-- Finds alias references in GROUP BY clause
-- Replaces them with the original expression from SELECT
-
-**Example:**
-```sql
--- Input
-SELECT UPPER(region) AS region_code, SUM(sales_amount) AS total
-FROM sales
-GROUP BY region_code
-
--- Rewritten to
-SELECT UPPER(region) AS region_code, SUM(sales_amount) AS total
-FROM sales
-GROUP BY UPPER(region)
-```
-
-**Why it matters:**
-- SQL standard allows this (SELECT clause is conceptually evaluated first)
-- Makes queries more maintainable
-- Reduces expression duplication
-
-**Status:** ✅ Implemented, enabled by default
+SELECT aliases in WHERE and GROUP BY are resolved by the engine, in
+`src/data/select_aliases.rs`. A real column of the same name wins, and only the
+engine knows the columns. They do not appear in `--show-transformations`, and
+have no switch.
 
 ---
 
@@ -229,20 +174,15 @@ Transformers are applied in a **specific order** because some depend on others:
 ```
 1. ExpressionLifter      (lifts complex expressions to CTEs)
    ↓
-2. WhereAliasExpander    (expands aliases in WHERE)
+2. HavingAliasTransformer (adds aliases for aggregates, rewrites HAVING)
    ↓
-3. GroupByAliasExpander  (expands aliases in GROUP BY)
+3. CTEHoister            (hoists nested CTEs to top level)
    ↓
-4. HavingAliasTransformer (adds aliases for aggregates, rewrites HAVING)
-   ↓
-5. CTEHoister            (hoists nested CTEs to top level)
-   ↓
-6. InOperatorLifter      (optimizes large IN lists)
+4. InOperatorLifter      (optimizes large IN lists)
 ```
 
 **Order matters!** For example:
 - `ExpressionLifter` must run **before** `CTEHoister` (it creates CTEs that might need hoisting)
-- `HavingAliasTransformer` must run **after** GROUP BY expansion (needs to see final GROUP BY structure)
 
 ## Configuration
 
@@ -251,14 +191,12 @@ Transformers are applied in a **specific order** because some depend on others:
 ```bash
 # Disable individual transformers
 ./target/release/sql-cli -q "SELECT ..." --no-expression-lifter
-./target/release/sql-cli -q "SELECT ..." --no-where-expansion
-./target/release/sql-cli -q "SELECT ..." --no-group-by-expansion
 ./target/release/sql-cli -q "SELECT ..." --no-having-expansion
 ./target/release/sql-cli -q "SELECT ..." --no-cte-hoister
 ./target/release/sql-cli -q "SELECT ..." --no-in-lifter
 
 # Combine multiple disables
-./target/release/sql-cli -q "SELECT ..." --no-expression-lifter --no-where-expansion
+./target/release/sql-cli -q "SELECT ..." --no-expression-lifter --no-having-expansion
 
 # Show preprocessing steps (currently limited output)
 ./target/release/sql-cli -q "SELECT ..." --show-preprocessing
@@ -275,8 +213,6 @@ let config = TransformerConfig::all_enabled();
 // Custom configuration
 let config = TransformerConfig {
     enable_expression_lifter: true,
-    enable_where_expansion: true,
-    enable_group_by_expansion: true,
     enable_having_expansion: true,
     enable_cte_hoister: false,  // Disable this one
     enable_in_lifter: true,
@@ -418,8 +354,6 @@ RUST_LOG=debug ./target/release/sql-cli -q "SELECT ..." 2>&1 | grep -i transform
 ```bash
 # Disable all except one
 ./target/release/sql-cli -q "SELECT ..." \
-    --no-where-expansion \
-    --no-group-by-expansion \
     --no-having-expansion \
     --no-cte-hoister \
     --no-in-lifter
@@ -428,8 +362,6 @@ RUST_LOG=debug ./target/release/sql-cli -q "SELECT ..." 2>&1 | grep -i transform
 # Test with no transformers
 ./target/release/sql-cli -q "SELECT ..." \
     --no-expression-lifter \
-    --no-where-expansion \
-    --no-group-by-expansion \
     --no-having-expansion \
     --no-cte-hoister \
     --no-in-lifter

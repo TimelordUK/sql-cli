@@ -397,18 +397,34 @@ expect = "BOTH_ERR"
 id = "where_alias_shadows_column_computed"
 data = "null_edges.csv"
 sql = "SELECT id, score * 2 AS score FROM null_edges WHERE score > 40 ORDER BY id"
-# WHERE filters on score * 2 here, on score in DuckDB.
-expect = "DIFFER"
+# WHERE filtered on score * 2 here, on score in DuckDB.
 
 [[case]]
 id = "where_alias_shadows_column_renamed"
 data = "null_edges.csv"
 sql = "SELECT score, id AS score2, team AS label FROM null_edges WHERE label LIKE '%a%' ORDER BY id"
-# WHERE reads team here, label in DuckDB.
-expect = "DIFFER"
+# WHERE read team here, label in DuckDB.
 
 [[case]]
 id = "where_method_alias_shadows_column"
 data = "null_edges.csv"
 sql = "SELECT id, UPPER(label) AS label FROM null_edges WHERE label.contains('a') ORDER BY id"
-# Right today: a method's receiver is not replaced by a computed alias.
+# This one was right before the fix, by a special rule for method receivers.
+
+[[case]]
+id = "where_method_on_computed_alias"
+data = "null_edges.csv"
+sql = "SELECT id, UPPER(label) AS u FROM null_edges WHERE u.contains('A') ORDER BY id"
+# That rule made this an error: no column is called u, so the alias applies.
+
+[[case]]
+id = "where_alias_inside_cte"
+data = "null_edges.csv"
+sql = "WITH c AS (SELECT id, score * 2 AS dbl FROM null_edges WHERE dbl > 40) SELECT * FROM c ORDER BY id"
+# The WHERE rewrite never ran inside a CTE.
+
+[[case]]
+id = "where_alias_shadows_cte_column"
+data = "null_edges.csv"
+sql = "WITH c AS (SELECT id, score FROM null_edges) SELECT id, score * 2 AS score FROM c WHERE score > 40 ORDER BY id"
+# The column that wins can come from a CTE.

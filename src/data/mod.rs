@@ -42,6 +42,7 @@ pub mod hash_join;
 pub mod query_engine;
 pub mod query_executor;
 pub mod row_expanders; // Row expansion system (UNNEST, etc.)
+pub mod select_aliases; // SELECT aliases in WHERE and GROUP BY
 pub mod subquery_executor;
 pub mod temp_table_registry; // Temporary tables for script execution
 pub mod trilean; // Three-valued logic (TRUE/FALSE/UNKNOWN) for SQL predicates

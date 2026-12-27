@@ -528,8 +528,6 @@ pub fn handle_distinct_column_flag(args: &[String]) -> Option<io::Result<()>> {
         table_style: sql_cli::non_interactive::TableStyle::Default,
         styled: false,
         style_file: None,
-        no_where_expansion: false,
-        no_group_by_expansion: false,
         no_having_expansion: false,
         no_order_by_expansion: false,
         no_qualify_to_where: false,
