@@ -135,38 +135,6 @@ SELECT * FROM (SELECT * FROM regional WHERE total > 1000) AS filtered
 
 ---
 
-### 6. IN Operator Lifter (`InOperatorLifterTransformer`)
-
-**Purpose:** Optimizes large IN lists by converting to temporary tables or subqueries
-
-**Flag:** `--no-in-lifter` (disable)
-
-**What it does:**
-- Detects IN clauses with many values (e.g., 100+ items)
-- Converts to a temporary table or CTE
-- Rewrites IN to use a subquery
-
-**Example:**
-```sql
--- Input (with 100+ values)
-SELECT * FROM sales WHERE region IN ('East', 'West', ..., 'value_100')
-
--- Rewritten to (conceptually)
-WITH _in_list_0 AS (
-    SELECT 'East' AS value UNION ALL SELECT 'West' UNION ALL ...
-)
-SELECT * FROM sales WHERE region IN (SELECT value FROM _in_list_0)
-```
-
-**Why it matters:**
-- Performance optimization for large IN lists
-- Reduces memory pressure
-- Enables index usage (in future)
-
-**Status:** ✅ Implemented, enabled by default
-
----
-
 ## Transformer Pipeline
 
 Transformers are applied in a **specific order** because some depend on others:
@@ -177,8 +145,6 @@ Transformers are applied in a **specific order** because some depend on others:
 2. HavingAliasTransformer (adds aliases for aggregates, rewrites HAVING)
    ↓
 3. CTEHoister            (hoists nested CTEs to top level)
-   ↓
-4. InOperatorLifter      (optimizes large IN lists)
 ```
 
 **Order matters!** For example:
@@ -193,7 +159,6 @@ Transformers are applied in a **specific order** because some depend on others:
 ./target/release/sql-cli -q "SELECT ..." --no-expression-lifter
 ./target/release/sql-cli -q "SELECT ..." --no-having-expansion
 ./target/release/sql-cli -q "SELECT ..." --no-cte-hoister
-./target/release/sql-cli -q "SELECT ..." --no-in-lifter
 
 # Combine multiple disables
 ./target/release/sql-cli -q "SELECT ..." --no-expression-lifter --no-having-expansion
@@ -215,7 +180,6 @@ let config = TransformerConfig {
     enable_expression_lifter: true,
     enable_having_expansion: true,
     enable_cte_hoister: false,  // Disable this one
-    enable_in_lifter: true,
 };
 
 // Create pipeline with config
@@ -355,16 +319,14 @@ RUST_LOG=debug ./target/release/sql-cli -q "SELECT ..." 2>&1 | grep -i transform
 # Disable all except one
 ./target/release/sql-cli -q "SELECT ..." \
     --no-having-expansion \
-    --no-cte-hoister \
-    --no-in-lifter
+    --no-cte-hoister
     # Only ExpressionLifter is running
 
 # Test with no transformers
 ./target/release/sql-cli -q "SELECT ..." \
     --no-expression-lifter \
     --no-having-expansion \
-    --no-cte-hoister \
-    --no-in-lifter
+    --no-cte-hoister
 ```
 
 ## Summary

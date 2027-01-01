@@ -231,7 +231,6 @@ pub struct NonInteractiveConfig {
     pub no_qualify_to_where: bool,    // Disable QUALIFY to WHERE transformation
     pub no_expression_lifter: bool,   // Disable expression lifting transformer
     pub no_cte_hoister: bool,         // Disable CTE hoisting transformer
-    pub no_in_lifter: bool,           // Disable IN operator lifting transformer
     pub delimiter_override: Option<u8>, // Explicit --delimiter flag; overrides extension auto-detect
 }
 
@@ -245,7 +244,6 @@ fn make_transformer_config(config: &NonInteractiveConfig) -> crate::query_plan::
         enable_qualify_to_where: !config.no_qualify_to_where,
         enable_ilike_to_like: true, // Always enabled
         enable_cte_hoister: !config.no_cte_hoister,
-        enable_in_lifter: !config.no_in_lifter,
     }
 }
 
@@ -492,7 +490,6 @@ pub fn execute_non_interactive(config: NonInteractiveConfig) -> Result<()> {
         config.no_order_by_expansion,
         config.no_qualify_to_where,
         config.no_cte_hoister,
-        config.no_in_lifter,
         config.debug_trace,
     );
 
@@ -801,7 +798,6 @@ pub fn execute_script(config: NonInteractiveConfig) -> Result<()> {
         config.no_order_by_expansion,
         config.no_qualify_to_where,
         config.no_cte_hoister,
-        config.no_in_lifter,
         false, // debug_trace - not used in script mode
     );
 

@@ -533,7 +533,6 @@ pub fn handle_distinct_column_flag(args: &[String]) -> Option<io::Result<()>> {
         no_qualify_to_where: false,
         no_expression_lifter: false,
         no_cte_hoister: false,
-        no_in_lifter: false,
         delimiter_override: None,
     };
 

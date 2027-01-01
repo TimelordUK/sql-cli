@@ -8,7 +8,6 @@ pub mod dependency_analyzer;
 pub mod expression_lifter;
 pub mod having_alias_transformer;
 pub mod ilike_to_like_transformer;
-pub mod in_operator_lifter;
 pub mod into_clause_remover;
 pub mod order_by_alias_transformer;
 pub mod pipeline;
@@ -28,7 +27,6 @@ pub use dependency_analyzer::{ScriptDependencyGraph, StatementNode};
 pub use expression_lifter::{ExpressionLifter, LiftableExpression};
 pub use having_alias_transformer::HavingAliasTransformer;
 pub use ilike_to_like_transformer::ILikeToLikeTransformer;
-pub use in_operator_lifter::{InOperatorLifter, LiftedInExpression};
 pub use into_clause_remover::IntoClauseRemover;
 pub use order_by_alias_transformer::OrderByAliasTransformer;
 pub use pivot_expander::PivotExpander;
@@ -41,9 +39,7 @@ pub use pipeline::{
 };
 
 // Re-export transformer adapters
-pub use transformer_adapters::{
-    CTEHoisterTransformer, ExpressionLifterTransformer, InOperatorLifterTransformer,
-};
+pub use transformer_adapters::{CTEHoisterTransformer, ExpressionLifterTransformer};
 
 /// Configuration for selective transformer enabling/disabling
 #[derive(Clone, Debug)]
@@ -55,7 +51,6 @@ pub struct TransformerConfig {
     pub enable_qualify_to_where: bool,
     pub enable_ilike_to_like: bool,
     pub enable_cte_hoister: bool,
-    pub enable_in_lifter: bool,
 }
 
 impl Default for TransformerConfig {
@@ -76,7 +71,6 @@ impl TransformerConfig {
             enable_qualify_to_where: true,
             enable_ilike_to_like: true,
             enable_cte_hoister: true,
-            enable_in_lifter: true,
         }
     }
 }
@@ -151,10 +145,6 @@ pub fn create_pipeline_with_config(
         builder = builder.with_transformer(Box::new(CTEHoisterTransformer::new()));
     }
 
-    if transformer_config.enable_in_lifter {
-        builder = builder.with_transformer(Box::new(InOperatorLifterTransformer::new()));
-    }
-
     builder.build()
 }
 
@@ -164,7 +154,6 @@ pub fn create_pipeline_with_config(
 /// 1. ExpressionLifter - Lifts column alias dependencies and window functions
 /// 2. HavingAliasTransformer - Adds aliases to aggregates and rewrites HAVING
 /// 3. CTEHoister - Hoists nested CTEs to top level
-/// 4. InOperatorLifter - Optimizes large IN expressions
 ///
 /// SELECT aliases in WHERE and GROUP BY are resolved later, by the engine, which
 /// knows the table's columns: see `data::select_aliases`.
@@ -204,8 +193,7 @@ pub fn create_standard_pipeline(verbose: bool) -> PreprocessingPipeline {
         .with_transformer(Box::new(ILikeToLikeTransformer::new()))
         .with_transformer(Box::new(HavingAliasTransformer::new()))
         .with_transformer(Box::new(OrderByAliasTransformer::new()))
-        .with_transformer(Box::new(CTEHoisterTransformer::new()))
-        .with_transformer(Box::new(InOperatorLifterTransformer::new()));
+        .with_transformer(Box::new(CTEHoisterTransformer::new()));
 
     builder.build()
 }

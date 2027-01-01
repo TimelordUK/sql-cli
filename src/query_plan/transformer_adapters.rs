@@ -4,7 +4,7 @@
 //! (CTEHoister, ExpressionLifter, etc.) so they can be used in the pipeline.
 
 use super::pipeline::ASTTransformer;
-use super::{CTEHoister, ExpressionLifter, InOperatorLifter};
+use super::{CTEHoister, ExpressionLifter};
 use crate::sql::parser::ast::SelectStatement;
 use anyhow::Result;
 
@@ -76,42 +76,6 @@ impl ASTTransformer for ExpressionLifterTransformer {
     }
 }
 
-/// Wrapper for InOperatorLifter
-pub struct InOperatorLifterTransformer {
-    lifter: InOperatorLifter,
-}
-
-impl InOperatorLifterTransformer {
-    pub fn new() -> Self {
-        Self {
-            lifter: InOperatorLifter::new(),
-        }
-    }
-}
-
-impl Default for InOperatorLifterTransformer {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl ASTTransformer for InOperatorLifterTransformer {
-    fn name(&self) -> &str {
-        "InOperatorLifter"
-    }
-
-    fn description(&self) -> &str {
-        "Optimizes IN expressions with large value lists by lifting to CTEs"
-    }
-
-    fn transform(&mut self, mut stmt: SelectStatement) -> Result<SelectStatement> {
-        if self.lifter.rewrite_query(&mut stmt) {
-            tracing::info!("InOperatorLifter applied - query rewritten with CTEs");
-        }
-        Ok(stmt)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -131,16 +95,6 @@ mod tests {
     fn test_expression_lifter_transformer() {
         let mut transformer = ExpressionLifterTransformer::new();
         assert_eq!(transformer.name(), "ExpressionLifter");
-
-        let stmt = SelectStatement::default();
-        let result = transformer.transform(stmt);
-        assert!(result.is_ok());
-    }
-
-    #[test]
-    fn test_in_operator_lifter_transformer() {
-        let mut transformer = InOperatorLifterTransformer::new();
-        assert_eq!(transformer.name(), "InOperatorLifter");
 
         let stmt = SelectStatement::default();
         let result = transformer.transform(stmt);

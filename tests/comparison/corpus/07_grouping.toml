@@ -186,3 +186,39 @@ expect = "BOTH_ERR"
 id = "group_by_alias_only"
 data = "null_edges.csv"
 sql = "SELECT LENGTH(label) AS len, COUNT(*) AS n FROM null_edges GROUP BY len ORDER BY 1 NULLS LAST"
+
+# --- Aggregates in HAVING (P82) ---
+
+[[case]]
+id = "having_count_distinct_beside_count"
+data = "null_edges.csv"
+sql = "SELECT team, COUNT(score) AS n FROM null_edges GROUP BY team HAVING COUNT(DISTINCT score) > 1 ORDER BY team"
+expect = "DIFFER"
+
+[[case]]
+id = "having_count_beside_count_distinct"
+data = "null_edges.csv"
+sql = "SELECT team, COUNT(DISTINCT score) AS n FROM null_edges GROUP BY team HAVING COUNT(score) > 1 ORDER BY team"
+expect = "DIFFER"
+
+[[case]]
+id = "having_median"
+data = "null_edges.csv"
+sql = "SELECT team FROM null_edges GROUP BY team HAVING MEDIAN(score) > 10 ORDER BY team"
+expect = "GAP"
+
+[[case]]
+id = "having_stddev"
+data = "null_edges.csv"
+sql = "SELECT team FROM null_edges GROUP BY team HAVING STDDEV(score) > 1 ORDER BY team"
+expect = "GAP"
+
+[[case]]
+id = "having_aggregate_expression"
+data = "null_edges.csv"
+sql = "SELECT team FROM null_edges GROUP BY team HAVING SUM(score) / COUNT(*) > 5 ORDER BY team"
+
+[[case]]
+id = "having_aggregate_of_expression"
+data = "null_edges.csv"
+sql = "SELECT team FROM null_edges GROUP BY team HAVING SUM(score * 2) > 50 ORDER BY team"

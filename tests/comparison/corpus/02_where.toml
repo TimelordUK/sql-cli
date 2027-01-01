@@ -428,3 +428,25 @@ id = "where_alias_shadows_cte_column"
 data = "null_edges.csv"
 sql = "WITH c AS (SELECT id, score FROM null_edges) SELECT id, score * 2 AS score FROM c WHERE score > 40 ORDER BY id"
 # The column that wins can come from a CTE.
+
+# --- A computed IN is evaluated in place (P68, P81) ---
+
+[[case]]
+id = "in_computed_in_join"
+data = "csq_departments.csv"
+sql = "SELECT a.department_id FROM csq_departments a JOIN csq_departments b ON a.department_id + 1 = b.department_id WHERE UPPER(b.department_name) IN ('ENGINEERING')"
+
+[[case]]
+id = "in_computed_with_alias"
+data = "csq_departments.csv"
+sql = "SELECT d.department_id FROM csq_departments d WHERE UPPER(d.department_name) IN ('SALES','FINANCE') ORDER BY 1"
+
+[[case]]
+id = "in_computed_select_star"
+data = "csq_departments.csv"
+sql = "SELECT * FROM csq_departments WHERE UPPER(department_name) IN ('SALES')"
+
+[[case]]
+id = "not_in_computed_over_null"
+data = "null_edges.csv"
+sql = "SELECT id FROM null_edges WHERE score + 1 NOT IN (11, 21) ORDER BY id"

@@ -9,14 +9,13 @@
 --   --no-expression-lifter    Disable expression lifting
 --   --no-having-expansion     Disable HAVING auto-aliasing
 --   --no-cte-hoister          Disable CTE hoisting
---   --no-in-lifter            Disable IN operator optimization
 --
 -- Why these matter: They allow us to support SQL features that would
 -- otherwise be impossible or very complex to implement directly in the
 -- query executor. By rewriting the AST before execution, we can:
 --   1. Support standard SQL syntax (WHERE/GROUP BY with SELECT aliases)
 --   2. Enable complex expressions with window functions
---   3. Automatically optimize queries (CTE hoisting, IN lists)
+--   3. Automatically optimize queries (CTE hoisting)
 --   4. Fill feature gaps without major executor rewrites
 -- ====================================================================
 
@@ -153,19 +152,9 @@ GO
 -- But the transformer is ready for when we add that feature!
 
 -- ====================================================================
--- 6. IN OPERATOR LIFTER (InOperatorLifterTransformer)
+-- 6. IN LISTS (no rewrite)
 -- ====================================================================
--- Problem: Large IN lists (100s of values) are inefficient to process
--- Solution: Convert to temporary table joins (when temp table support exists)
---
--- Input SQL:
---   SELECT * FROM sales_data WHERE region IN ('East', 'West', 'North', 'South', ...)
---
--- Rewritten to (conceptually):
---   WITH _in_list_0 AS (SELECT 'East' AS value UNION SELECT 'West' ...)
---   SELECT * FROM sales_data WHERE region IN (SELECT value FROM _in_list_0)
---
--- Future optimization for large IN lists!
+-- The engine evaluates IN directly, for a column or any expression.
 
 SELECT
     region,

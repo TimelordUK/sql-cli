@@ -25,11 +25,6 @@ echo "Should show preprocessing statistics"
 $CLI -q "SELECT 1+1" --check-in-lifting --show-preprocessing -o csv
 echo
 
-echo "=== Test 2: IN expression lifting (11 values - should trigger) ==="
-echo "InOperatorLifter should report rewriting"
-$CLI $TEST_FILE -q "SELECT * FROM test_simple_math WHERE a IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11)" --check-in-lifting --show-preprocessing -o csv 2>&1 | grep -E "(Preprocessing|transformer|applied)"
-echo
-
 echo "=== Test 3: Query without --check-in-lifting flag ==="
 echo "Should NOT show preprocessing (pipeline disabled)"
 RESULT=$($CLI $TEST_FILE -q "SELECT * FROM test_simple_math WHERE id <= 3" -o csv 2>&1)
@@ -57,7 +52,6 @@ echo "Should show transformer names and timing"
 OUTPUT=$($CLI -q "SELECT 1+1" --check-in-lifting --show-preprocessing -o csv 2>&1)
 if echo "$OUTPUT" | grep -q "ExpressionLifter" && \
    echo "$OUTPUT" | grep -q "CTEHoister" && \
-   echo "$OUTPUT" | grep -q "InOperatorLifter" && \
    echo "$OUTPUT" | grep -q "transformer(s) applied"; then
     echo "✅ PASSED: All expected transformers shown in output"
 else

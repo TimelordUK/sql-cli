@@ -279,3 +279,11 @@ id = "offset_without_limit"
 data = "null_edges.csv"
 sql = "SELECT id FROM null_edges ORDER BY id OFFSET 3"
 expect = "DIFFER"
+
+# --- DISTINCT sorted by a column it does not select (P85) ---
+
+[[case]]
+id = "distinct_order_by_unselected"
+data = "null_edges.csv"
+sql = "SELECT DISTINCT team FROM null_edges ORDER BY id"
+expect = "DIFFER"

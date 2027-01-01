@@ -73,3 +73,12 @@ def test_a_script_can_use_a_temp_table_and_the_file_together(folder):
         encoding="utf-8",
     )
     assert rows(run(folder, "trades.csv", "-f", str(script))) == ["1"]
+
+
+def test_a_file_cte_works_in_an_inner_query(folder):
+    # The engine reads FILE and WEB CTEs only at the top level, so this depends on
+    # CTEHoister. Keep it passing when the hoister goes (R15).
+    query = "SELECT COUNT(*) AS n FROM (WITH f AS (FILE PATH '.' GLOB '*.csv') SELECT name FROM f WHERE is_dir = false) t"
+    result = run(folder, "-q", query)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.split()[1] == "2"

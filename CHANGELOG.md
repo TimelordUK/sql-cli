@@ -78,6 +78,9 @@ Those are kept now, and the result is parsed again and compared before it is
 returned. The Neovim plugin leaves the buffer alone when formatting fails.
 
 ### 🐛 Bug Fixes
+- `UPPER(b.name) IN (...)` in a join tested the wrong table, and
+  `SELECT * ... WHERE UPPER(name) IN (...)` added an internal column. The switch
+  `--no-in-lifter` is gone with the rewriter behind both.
 - `r.name.Contains('x')` in a join tested the other table's `name` when both had one.
 - The loaded file can be joined when `FROM` is a CTE or derived table.
 - In a script, a subquery naming the loaded file could read a `#temp` table.
