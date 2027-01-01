@@ -1036,14 +1036,14 @@ feature work**, and so we can tell the difference between "this is awkward" and
 
 ---
 
-### R16 — GROUP BY slows down sharply with many groups
-- **Status:** 🔴 OPEN
-- **Observed:** `SELECT id FROM t GROUP BY id`, every row its own group: 0.3 s for
-  20,000 rows, 1 s for 50,000, 3.5–5 s for 100,000. 200,000 took over two minutes.
-- **Likely cause:** `group_by_expressions` calls `DataView::new` for each group,
-  which lists every row of the table twice before `with_rows` replaces the lists.
-  The cost is groups × rows.
-- **Fix idea:** pass each group's rows on without building a full view first.
+### R16 — GROUP BY slowed down sharply with many groups
+- **Status:** ✅ FIXED 2027-01-01
+- **Observed:** `SELECT id FROM t GROUP BY id`, every row its own group: 1 s for
+  50,000 rows, 3.5–5 s for 100,000, and over two minutes for 200,000.
+- **Cause:** `group_by_expressions` built a `DataView` for each group, and a new
+  view lists every row of the table twice. The cost was groups × rows.
+- **Fix:** a group is now just its row numbers, which is all that was read.
+  200,000 groups take 0.8 s, of which 0.5 s is reading the file.
 - **Found:** 2027-01-01, timing native HAVING. It predates that change.
 
 ---

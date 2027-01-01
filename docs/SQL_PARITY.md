@@ -200,6 +200,16 @@ engine's builtins.
 in its entry, which take R6 and R7 in
 [`ENGINE_REFACTORING.md`](ENGINE_REFACTORING.md) along with it.
 
+### After parity: rewrite the README
+
+Agreed 2027-01-01, to start when this work is close to done. Not before.
+
+- **Why:** the README has good things in it, but it reads like a fun tool. It
+  should show what sql-cli can seriously do.
+- **Shape:** recipes. Many small examples of things it can do, under sections such
+  as conversions, so a reader sees at once what the tool is for.
+- **Keep:** the good parts of today's README, moved into the recipes.
+
 ## Status legend
 
 | Status | Meaning |

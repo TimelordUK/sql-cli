@@ -36,12 +36,13 @@ pub struct GroupKey(pub Vec<DataValue>);
 
 /// Extension methods for QueryEngine to handle GROUP BY expressions
 pub trait GroupByExpressions {
-    /// Group rows by evaluating expressions for each row
+    /// Group rows by evaluating expressions for each row, giving the row numbers
+    /// in each group
     fn group_by_expressions(
         &self,
         view: DataView,
         group_by_exprs: &[SqlExpression],
-    ) -> Result<FxHashMap<GroupKey, DataView>>;
+    ) -> Result<FxHashMap<GroupKey, Vec<usize>>>;
 
     /// Apply GROUP BY with expressions to the view
     fn apply_group_by_expressions(
@@ -59,14 +60,13 @@ impl GroupByExpressions for QueryEngine {
         &self,
         view: DataView,
         group_by_exprs: &[SqlExpression],
-    ) -> Result<FxHashMap<GroupKey, DataView>> {
+    ) -> Result<FxHashMap<GroupKey, Vec<usize>>> {
         use std::time::Instant;
         let start = Instant::now();
 
         // Phase 1: Estimate cardinality for pre-sizing
         let phase1_start = Instant::now();
         let estimated_groups = self.estimate_group_cardinality(&view, group_by_exprs);
-        let mut groups = FxHashMap::with_capacity_and_hasher(estimated_groups, Default::default());
         let mut group_rows: FxHashMap<GroupKey, Vec<usize>> =
             FxHashMap::with_capacity_and_hasher(estimated_groups, Default::default());
         let phase1_time = phase1_start.elapsed();
@@ -113,23 +113,13 @@ impl GroupByExpressions for QueryEngine {
             group_rows.len()
         );
 
-        // Phase 3: Create DataViews for each group
-        let phase3_start = Instant::now();
-        for (key, rows) in group_rows {
-            let mut group_view = DataView::new(view.source_arc());
-            group_view = group_view.with_rows(rows);
-            groups.insert(key, group_view);
-        }
-        let phase3_time = phase3_start.elapsed();
-        debug!("GROUP BY Phase 3 (DataView creation): {:?}", phase3_time);
-
         let total_time = start.elapsed();
         debug!(
-            "GROUP BY Total time: {:?} (P1: {:?}, P2: {:?}, P3: {:?})",
-            total_time, phase1_time, phase2_time, phase3_time
+            "GROUP BY Total time: {:?} (P1: {:?}, P2: {:?})",
+            total_time, phase1_time, phase2_time
         );
 
-        Ok(groups)
+        Ok(group_rows)
     }
 
     fn apply_group_by_expressions(
@@ -208,13 +198,12 @@ impl GroupByExpressions for QueryEngine {
         let mut groups_processed = 0;
         let mut groups_filtered = 0;
 
-        for (group_key, group_view) in groups {
+        for (group_key, group_rows) in groups {
             let agg_start = Instant::now();
-            let group_rows = group_view.get_visible_rows();
             // A group has no rows only when there are no keys. Aggregates still have
             // a value then, and nothing else can be selected.
             let first_row = group_rows.first().copied().unwrap_or(0);
-            let mut evaluator = ArithmeticEvaluator::new(group_view.source())
+            let mut evaluator = ArithmeticEvaluator::new(view.source())
                 .with_case_insensitive(case_insensitive)
                 .with_visible_rows(group_rows);
 

@@ -84,6 +84,8 @@ Those are kept now, and the result is parsed again and compared before it is
 returned. The Neovim plugin leaves the buffer alone when formatting fails.
 
 ### 🐛 Bug Fixes
+- `GROUP BY` with very many groups is no longer slow: 200,000 groups took over two
+  minutes, and now take under a second.
 - `HAVING` with an aggregate found nothing inside a subquery, as in
   `IN (SELECT k ... GROUP BY k HAVING COUNT(*) > 1)`.
 - `HAVING` confused `COUNT(x)` with `COUNT(DISTINCT x)` when one of them was
