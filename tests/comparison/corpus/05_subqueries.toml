@@ -216,3 +216,52 @@ id = "subquery_with_having_max"
 data = "null_edges.csv"
 sql = "SELECT id FROM null_edges WHERE score IN (SELECT MAX(score) FROM null_edges GROUP BY team HAVING MAX(score) > 10) ORDER BY id"
 expect = "GAP"
+
+# --- QUALIFY and CTE names in nested scopes (P83, P84) ---
+
+[[case]]
+id = "qualify_inside_cte"
+data = "null_edges.csv"
+sql = "WITH c AS (SELECT id, ROW_NUMBER() OVER (PARTITION BY team ORDER BY id) AS rn FROM null_edges QUALIFY rn = 1) SELECT COUNT(*) AS n FROM c"
+expect = "DIFFER"
+
+[[case]]
+id = "qualify_inside_derived"
+data = "null_edges.csv"
+sql = "SELECT COUNT(*) AS n FROM (SELECT id, ROW_NUMBER() OVER (PARTITION BY team ORDER BY id) AS rn FROM null_edges QUALIFY rn = 1) t"
+expect = "DIFFER"
+
+[[case]]
+id = "qualify_inside_subquery"
+data = "null_edges.csv"
+sql = "SELECT id FROM null_edges WHERE id IN (SELECT id FROM null_edges QUALIFY ROW_NUMBER() OVER (PARTITION BY team ORDER BY id) = 1) ORDER BY id"
+expect = "DIFFER"
+
+[[case]]
+id = "qualify_inside_union_arm"
+data = "null_edges.csv"
+sql = "SELECT 0 AS id, 0 AS rn UNION ALL SELECT id, ROW_NUMBER() OVER (PARTITION BY team ORDER BY id) AS rn FROM null_edges QUALIFY rn = 1 ORDER BY id"
+expect = "DIFFER"
+
+[[case]]
+id = "cte_name_reused_inside"
+data = "csq_departments.csv"
+sql = "WITH c AS (SELECT 1 AS x) SELECT x FROM (WITH c AS (SELECT 2 AS x) SELECT x FROM c) t"
+expect = "DIFFER"
+
+[[case]]
+id = "cte_name_reused_inside_and_out"
+data = "csq_departments.csv"
+sql = "WITH c AS (SELECT 1 AS x) SELECT t.x AS a, c.x AS b FROM (WITH c AS (SELECT 2 AS x) SELECT x FROM c) t CROSS JOIN c"
+expect = "DIFFER"
+
+[[case]]
+id = "with_inside_cte"
+data = "csq_departments.csv"
+sql = "WITH o AS (WITH i AS (SELECT 5 AS x) SELECT x FROM i) SELECT x FROM o"
+expect = "GAP"
+
+[[case]]
+id = "with_inside_in_subquery"
+data = "csq_departments.csv"
+sql = "SELECT department_id FROM csq_departments WHERE department_id IN (WITH c AS (SELECT 101 AS x) SELECT x FROM c)"

@@ -1,5 +1,7 @@
 # AST Transformation Ordering
 
+> `InOperatorLifter` was removed on 2027-01-01. See [R15](ENGINE_REFACTORING.md#r15).
+
 This document explains the order in which AST transformers are applied in the preprocessing pipeline and why that order matters.
 
 ## Current Standard Pipeline

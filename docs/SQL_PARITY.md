@@ -65,8 +65,8 @@ session apiece to fix properly, so **discovery is paused and the effort moves to
 picking them off**. Widen the corpus again when the open list is short, or
 opportunistically when a fix needs a case that doesn't exist yet.
 
-Corpus coverage today: tiers 01–10 and 12, **354 cases** (297 AGREE / 3 DIFFER /
-32 GAP / 1 OURS_ONLY / 21 BOTH_ERR as of 2026-12-27, after [P78](#p78), [P70](#p70), [P76](#p76), [P77](#p77), [P3](#p3) step 3, [P71](#p71) and [P72](#p72); before that `EXISTS` ([P3](#p3) step 2) and [P69](#p69); before that [P60](#p60),
+Corpus coverage today: tiers 01–10 and 12, **373 cases** (304 AGREE / 12 DIFFER /
+35 GAP / 1 OURS_ONLY / 21 BOTH_ERR as of 2027-01-01, after [P81](#p81) and the R15 cases, [P78](#p78), [P70](#p70), [P76](#p76), [P77](#p77), [P3](#p3) step 3, [P71](#p71) and [P72](#p72); before that `EXISTS` ([P3](#p3) step 2) and [P69](#p69); before that [P60](#p60),
 [P66](#p66), [P14](#p14), [P22](#p22), [P23](#p23), [P32](#p32), [P47](#p47) and [P65](#p65); before that,
 2026-10-10, [P63](#p63) and
 [P64](#p64) fixed the single-equality hash join's RIGHT layout and its operand
@@ -105,9 +105,15 @@ Suggested fix order, by silent blast radius:
 | then | [P20](#p20) `\|\|` with NULL | Decision already taken, but it is an operator in the value evaluator, so it is one fix now that R13 is done |
 | 9f | [P42](#p42) `MODE` is numeric-only | Companion to [R12](ENGINE_REFACTORING.md#r12), and cheap if taken with it: the shadowed implementation already handles non-numerics and preserves type, so the fix is largely to stop the live path throwing away what it knows. Also buys the corpus its clearest tie-break case |
 | 10 | [P25](#p25), [P26](#p26), [P15](#p15), [P38](#p38), [P67](#p67) | Hard errors — visible, so less urgent than any of the above |
-| 10 | [P68](#p68) `__expr_1` in `SELECT *` | Silent, but an extra column rather than a wrong value |
+| ~~10~~ | ~~[P68](#p68) `__expr_1` in `SELECT *`~~ | ✅ **Fixed 2027-01-01**, with P81 |
 | ~~next~~ | ~~[P71](#p71) a method call ignores its table prefix~~ | ✅ **Fixed 2026-12-27**. Found [P72](#p72) |
 | ~~next~~ | ~~[P72](#p72) a SELECT alias beats a real column in WHERE and GROUP BY~~ | ✅ **Fixed 2026-12-27** |
+| first | [P80](#p80) the TUI runs none of the rewriters | Silent, and every TUI query is exposed. Proposed order for this group: [R15](ENGINE_REFACTORING.md#r15) |
+| ~~next~~ | ~~[P81](#p81) a computed `IN` reads the wrong table in a join~~ | ✅ **Fixed 2027-01-01**, by deleting a rewriter |
+| next | [P82](#p82) HAVING confuses `COUNT(x)` with `COUNT(DISTINCT x)` | Silent; same fix as [P74](#p74) |
+| next | [P83](#p83) QUALIFY is ignored in nested queries | Silent |
+| with P73 | [P84](#p84) a reused CTE name means the outer one | Silent, but rare |
+| then | [P85](#p85) DISTINCT with an unselected ORDER BY | Silent |
 | next | [P79](#p79) OFFSET without LIMIT is ignored | Silent, and a small fix |
 | next | [P74](#p74) an aggregate in HAVING is wrong inside a subquery | Silent, in a common shape: `IN (SELECT k … GROUP BY k HAVING COUNT(*) > 1)` finds nothing |
 | next | [P73](#p73) no subquery works inside a CTE, derived table or UNION arm | An error, but a wide gap, and [P3](#p3) step 4 wants it closed first |
@@ -2949,18 +2955,17 @@ out of date.
 ---
 
 ### P68 — `IN` over an expression adds an internal column to `SELECT *`
-- **Status:** 🔴 OPEN — silent, an extra output column
-- **Corpus:** none yet.
+- **Status:** ✅ FIXED 2027-01-01, by deleting `InOperatorLifter`
+- **Corpus:** `02_where.toml :: in_computed_select_star`
 - **Observed:** `SELECT * FROM t WHERE LOWER(region) IN ('east')` outputs
   `id, region, amt, __expr_1`. Same for `NOT IN` and any non-column left side.
 - **Cause:** `InOperatorLifter` rewrites the query to read from a CTE of
   `*, LOWER(region) AS __expr_1`, and `SELECT *` then expands over the CTE. It
   only fires when the `IN` is the *whole* WHERE, so adding `AND 1 = 1` — or,
   since R13 slice 6d, a QUALIFY — makes the column disappear.
-- **Fix direction:** probably delete the lifter. The evaluator has handled an
-  expression on the left of `IN` since [P46](#p46), and does so already whenever
-  the lifter does not fire. Check the speed of a long list first, which is what
-  its description claims to be for.
+- **Fix:** deleted. The evaluator has handled an expression on the left of `IN`
+  since [P46](#p46). The lifter was meant to speed up long lists but slowed them:
+  on 200,000 rows, 0.46s against 0.31s with 5 values, 2.44s against 2.33s with 500.
 - **Found:** 2026-12-26, checking R13 slice 6d for behaviour changes.
 
 ---
@@ -3118,6 +3123,79 @@ out of date.
 - **Cause:** `apply_order_and_limit` in `query_engine.rs` reads OFFSET only when
   there is a LIMIT.
 - **Found:** 2026-12-27, fixing [P78](#p78).
+
+### P80 — The TUI runs none of the query rewriters
+- **Status:** 🔴 OPEN — **silent, and every TUI query is exposed**
+- **Corpus:** none: the harness drives the command line. Needs a test that runs
+  the same queries through both.
+- **Observed** on `null_edges`, TUI service against command line:
+
+  | Query | Command line | TUI |
+  |---|---|---|
+  | `… GROUP BY team HAVING COUNT(*) > 2` | 2 rows | **0 rows** |
+  | `… QUALIFY rn = 1` | 5 rows | **12 rows** |
+  | `HAVING MAX(score) > 60` | works | error |
+  | `ORDER BY` an expression, or a column not selected | works | error |
+  | `ILIKE` | works | error |
+
+- **Cause:** `QueryExecutionService::execute` parses the query and runs two of
+  the rewriters, then passes the original *text* to the engine, which parses it
+  again. The rewritten statement is dropped.
+- **Fix idea:** run `StatementExecutor`, as the command line does, so there is
+  one path.
+- **Found:** 2027-01-01, by the [R15](ENGINE_REFACTORING.md#r15) review.
+
+### P81 — A computed `IN` reads the wrong table in a join
+- **Status:** ✅ FIXED 2027-01-01, with [P68](#p68)
+- **Corpus:** `02_where.toml :: in_computed_in_join`
+- **Observed:** `FROM a JOIN b ON … WHERE UPPER(b.name) IN ('X')` tested `a.name`
+  and returned the wrong row.
+- **Cause:** `InOperatorLifter` moved `UPPER(b.name)` into a CTE over `a` alone.
+- **Fix:** deleted. No corpus case needed it.
+- **Found:** 2027-01-01, R15 review.
+
+### P82 — HAVING confuses `COUNT(x)` with `COUNT(DISTINCT x)`
+- **Status:** 🔴 OPEN — **silent**
+- **Corpus:** `07_grouping.toml :: having_count_distinct_beside_count`,
+  `having_count_beside_count_distinct` (DIFFER); `having_median`,
+  `having_stddev` (GAP)
+- **Observed:** with both in one query, HAVING tests whichever is in the SELECT
+  list. `MEDIAN`, `STDDEV` and other aggregates in HAVING are an error, and so is
+  HAVING without GROUP BY.
+- **Cause:** `HavingAliasTransformer` matches aggregates by a text form that
+  leaves out DISTINCT, and knows only five names.
+- **Fix idea:** let the engine compute aggregates in HAVING, as it does in
+  SELECT. That also fixes [P74](#p74), and the rewriter goes.
+- **Found:** 2027-01-01, R15 review.
+
+### P83 — QUALIFY is ignored in a CTE, derived table, subquery or UNION arm
+- **Status:** 🔴 OPEN — **silent**
+- **Corpus:** `05_subqueries.toml :: qualify_inside_*`
+- **Observed:** every row comes back, as if QUALIFY were not there.
+- **Cause:** `QualifyToWhereTransformer` changes only the outermost statement, and
+  the engine never reads `qualify`.
+- **Found:** 2027-01-01, R15 review.
+
+### P84 — A CTE name reused in an inner query means the outer one
+- **Status:** 🔴 OPEN — **silent**
+- **Corpus:** `05_subqueries.toml :: cte_name_reused_inside*` (DIFFER),
+  `with_inside_cte` (GAP)
+- **Observed:** `WITH c AS (SELECT 1 AS x) SELECT x FROM (WITH c AS (SELECT 2 AS x)
+  SELECT x FROM c) t` returns 1. A `WITH` directly inside a CTE does not parse.
+- **Cause:** one map of CTE names is shared by every scope, in `CTEHoister` and in
+  the engine, which skips a name it already has.
+- **Fix idea:** with [P73](#p73), which needs the same per-scope work. The hoister
+  cannot go before that: the engine reads FILE and WEB CTEs only at the top level,
+  so `FROM (WITH f AS (FILE PATH …) …)` works only because it is hoisted.
+- **Found:** 2027-01-01, R15 review.
+
+### P85 — `SELECT DISTINCT` sorted by an unselected column keeps duplicates
+- **Status:** 🔴 OPEN — **silent**
+- **Corpus:** `08_ordering.toml :: distinct_order_by_unselected`
+- **Observed:** `SELECT DISTINCT team FROM t ORDER BY id` returns every row.
+- **Cause:** `OrderByAliasTransformer` adds `id` as a hidden column, and DISTINCT
+  then compares it too.
+- **Found:** 2027-01-01, R15 review.
 
 ---
 

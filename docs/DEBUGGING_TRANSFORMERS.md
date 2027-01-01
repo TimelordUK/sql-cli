@@ -148,7 +148,6 @@ Transformers run in this order (see pipeline.rs):
 1. **ExpressionLifter** - Lifts complex expressions to CTEs
 2. **HavingAliasTransformer** - Auto-aliases aggregates in HAVING
 3. **CTEHoister** - Hoists nested CTEs
-4. **InOperatorLifter** - Optimizes IN lists
 
 **Order matters!** ExpressionLifter must run before CTEHoister because it creates CTEs.
 
@@ -230,14 +229,10 @@ Sometimes you need to isolate which transformer is causing an issue:
 # Disable CTE hoisting
 --no-cte-hoister
 
-# Disable IN operator lifting
---no-in-lifter
-
 # Disable all (useful for baseline testing)
 --no-expression-lifter \
 --no-having-expansion \
---no-cte-hoister \
---no-in-lifter
+--no-cte-hoister
 ```
 
 ---
@@ -303,8 +298,7 @@ Sometimes you want to see the final SQL that's executed:
 ```bash
 # Disable transformers you don't care about
 ./target/release/sql-cli -q "YOUR_QUERY" -d data.csv --show-transformations \
-    --no-cte-hoister \
-    --no-in-lifter
+    --no-cte-hoister
 
 # Or pipe through less for scrolling
 ./target/release/sql-cli -f examples/expander_rewriters.sql --show-transformations 2>&1 | less

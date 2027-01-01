@@ -228,7 +228,6 @@ GO
 -- 3. GroupByAliasExpander - Expands SELECT aliases in GROUP BY (Quick Win #3)
 -- 4. HavingAliasTransformer - Adds aliases to aggregates, rewrites HAVING (Quick Win #1)
 -- 5. CTEHoister - Hoists nested CTEs to top level
--- 6. InOperatorLifter - Optimizes large IN expressions
 
 -- Performance Impact:
 -- - Transformation overhead: ~0.06ms total for all transformers
