@@ -2,7 +2,7 @@
 
 ## Overview
 
-SQL CLI uses AST (Abstract Syntax Tree) transformers to **rewrite queries before execution**. This allows us to support advanced SQL features that would be extremely complex or impossible to implement directly in the query executor.
+SQL CLI uses AST (Abstract Syntax Tree) transformers to **rewrite queries before execution**. Most date from when the engine could do little. HAVING, QUALIFY, and window functions over grouped rows are now done by the engine itself.
 
 **Key Principle:** Transformers are **enabled by default** (opt-out, not opt-in). This ensures queries "just work" without requiring users to enable flags.
 
@@ -21,7 +21,7 @@ If a transformer causes issues with specific queries, users can disable it with 
 
 ### 1. Expression Lifter (`ExpressionLifterTransformer`)
 
-**Purpose:** Enables window functions and complex expressions in WHERE, GROUP BY, and HAVING clauses
+**Purpose:** Enables a window function in WHERE, and a SELECT alias inside a window specification
 
 **Flag:** `--no-expression-lifter` (disable)
 
@@ -52,7 +52,6 @@ WHERE _expr_0 <= 3
 **Why it matters:**
 - Enables "top N per group" queries
 - Allows filtering on window function results
-- Supports complex CASE expressions in GROUP BY
 
 **Status:** ✅ Implemented, enabled by default
 
@@ -208,42 +207,10 @@ To add a new transformer:
 
 ## SQL Feature Gaps & Future Transformers
 
-### Currently Missing (Could Add with Transformers)
-
-1. **DISTINCT in aggregates** - `COUNT(DISTINCT column)`
-   - Could lift to CTE with DISTINCT, then count
-
-2. **Correlated subqueries** - `WHERE x IN (SELECT y FROM other WHERE other.z = main.z)`
-   - Could rewrite as JOIN or EXISTS
-
-3. **LATERAL joins** - `FROM table1, LATERAL (SELECT ... FROM table2 WHERE table2.id = table1.id)`
-   - Could rewrite as correlated subquery or window function
-
-4. **Recursive CTEs** - `WITH RECURSIVE ...`
-   - Would need iterator/recursion support in executor
-
-5. **PIVOT/UNPIVOT** - Transpose rows to columns
-   - Could generate CASE expressions
-
-6. **Computed columns in CTEs** - More aggressive lifting
-   - Extract complex expressions to earlier CTEs
-
-7. **Aggregate expressions in ORDER BY** - `ORDER BY SUM(amount) DESC`
-
-### Priority Ranking
-
-**High Priority** (standard SQL, high user value):
-1. DISTINCT in aggregates
-2. Correlated subqueries (basic)
-3. Aggregate expressions in ORDER BY
-
-**Medium Priority** (useful, but workarounds exist):
-4. PIVOT/UNPIVOT (can be done with CASE)
-
-**Low Priority** (complex, limited use cases):
-6. LATERAL joins
-7. Recursive CTEs
-8. Advanced correlated subqueries
+Engine gaps are logged in [SQL_PARITY.md](SQL_PARITY.md) and fixed in the engine.
+Rewriters that stood in for the engine gave silent wrong answers in the scopes they
+did not visit, and are being removed: see [R15](ENGINE_REFACTORING.md#r15). Add a
+transformer only to translate syntax, as PIVOT and ILIKE do.
 
 ## Performance Considerations
 

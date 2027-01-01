@@ -37,8 +37,15 @@ uv run python tests/integration/test_examples.py --capture qualified_names   # C
    - Handles arithmetic, comparisons, function calls
    - **IMPORTANT**: Do NOT add function implementations here - use function registry
 
-3. **Query Executor**: `src/data/query_executor.rs` - Orchestrates query execution
-   - Applies WHERE filters, GROUP BY, ORDER BY, LIMIT
+3. **Statement Executor**: `src/execution/statement_executor.rs` - The one way in
+   for the CLI, the TUI, the chart tool and `--get-columns-at` (P80)
+   - Runs the rewriters in `src/query_plan/`, then the engine
+
+4. **Query Engine**: `src/data/query_engine.rs` - Runs CTEs and subqueries, then
+   WHERE, GROUP BY, HAVING, SELECT, QUALIFY, ORDER BY and LIMIT
+   - Grouping and HAVING: `src/data/group_by_expressions.rs`
+   - Window functions over grouped rows: `src/data/grouped_windows.rs`
+   - Fix engine gaps here. Do not add a rewriter to work around one (R15)
 
 ### Function System (CRITICAL)
 - **Registry**: `src/sql/functions/mod.rs` - Central function registry
@@ -62,12 +69,12 @@ uv run python tests/integration/test_examples.py --capture qualified_names   # C
 - `src/data/datatable.rs` - Core data table structure (columns, rows, types)
 - `src/data/data_view.rs` - View layer with sorting, filtering, column operations
 - `src/data/csv_datasource.rs` - CSV loading and parsing
-- `src/data/json_datasource.rs` - JSON data handling
+- `src/data/datatable_loaders.rs` - CSV and JSON loading into a `DataTable`
 
 ### TUI Components (for interactive mode)
 - `src/ui/enhanced_tui.rs` - Main TUI interface
 - `src/app_state_container.rs` - Central state management
-- `src/action.rs` - Action system for state updates
+- `src/ui/input/actions.rs` - Action system for state updates
 - `src/handlers/` - Event handlers for keyboard input
 
 ### Unit Conversion System
@@ -155,7 +162,7 @@ uv run python tests/integration/test_examples.py --capture qualified_names   # C
 
 3. **Examples testing** (new Python-based framework):
    ```bash
-   # Run all examples (2 formal with expectations, 117 smoke tests)
+   # Run all examples (formal ones have a file in examples/expectations; the rest are smoke tests)
    uv run python tests/integration/test_examples.py
 
    # Run specific example
@@ -193,7 +200,7 @@ sql-cli/
 │   ├── data/
 │   │   ├── datatable.rs       # Core data structure
 │   │   ├── arithmetic_evaluator.rs # Expression evaluation
-│   │   ├── query_executor.rs  # Query orchestration
+│   │   ├── query_engine.rs    # Query execution
 │   │   └── unit_converter.rs  # Unit conversion logic
 │   └── ui/                     # TUI components
 ├── examples/                   # SQL example files
@@ -243,7 +250,7 @@ When creating new files, please follow these conventions:
 3. **Use Non-Interactive Mode**: Test queries with `-q` flag before TUI testing
 4. **Format Always**: Run `cargo fmt` before every commit
 5. **Check Functions**: Use `--list-functions` when unsure about available functions
-6. **CTE Pattern for Aggregate Expressions**: Window functions can't handle expressions directly. Use CTEs to pre-calculate expressions, then apply window functions to the resulting columns.
+6. **Window functions**: They accept expressions as arguments, work over grouped rows (`RANK() OVER (ORDER BY SUM(x)) ... GROUP BY k`), and can be filtered with `QUALIFY`. Two gaps remain: `PARTITION BY` takes only names, and an ungrouped window `ORDER BY` takes only columns (P25). For those, name the expression in the SELECT list and use the alias, or pre-calculate it in a CTE.
 7. **Window Function Performance**: Window functions use batch evaluation by default for 86% better performance. Set `SQL_CLI_BATCH_WINDOW=0` to opt-out if needed.
 
 ## 🔧 Common Tasks
@@ -402,7 +409,7 @@ The script parser is basic - it chunks on `GO` statements, so proper formatting 
 - Function Registry: `src/sql/functions/mod.rs`
 - Parser: `src/sql/recursive_parser.rs`
 - Expression Evaluator: `src/data/arithmetic_evaluator.rs`
-- Query Executor: `src/data/query_executor.rs`
+- Query Engine: `src/data/query_engine.rs`
 - Unit Converter: `src/data/unit_converter.rs`
 
 ## Agents (IMPORTANT: Always delegate to these specialized agents)

@@ -65,8 +65,8 @@ session apiece to fix properly, so **discovery is paused and the effort moves to
 picking them off**. Widen the corpus again when the open list is short, or
 opportunistically when a fix needs a case that doesn't exist yet.
 
-Corpus coverage today: tiers 01–10 and 12, **398 cases** (341 AGREE / 5 DIFFER /
-29 GAP / 1 OURS_ONLY / 22 BOTH_ERR as of 2027-01-01, after [P83](#p83), [P82](#p82), [P74](#p74), [P80](#p80), [P79](#p79), [P81](#p81) and the R15 cases, [P78](#p78), [P70](#p70), [P76](#p76), [P77](#p77), [P3](#p3) step 3, [P71](#p71) and [P72](#p72); before that `EXISTS` ([P3](#p3) step 2) and [P69](#p69); before that [P60](#p60),
+Corpus coverage today: tiers 01–10 and 12, **418 cases** (362 AGREE / 4 DIFFER /
+27 GAP / 1 OURS_ONLY / 24 BOTH_ERR as of 2027-01-01, after [P26](#p26), [P88](#p88), [P83](#p83), [P82](#p82), [P74](#p74), [P80](#p80), [P79](#p79), [P81](#p81) and the R15 cases, [P78](#p78), [P70](#p70), [P76](#p76), [P77](#p77), [P3](#p3) step 3, [P71](#p71) and [P72](#p72); before that `EXISTS` ([P3](#p3) step 2) and [P69](#p69); before that [P60](#p60),
 [P66](#p66), [P14](#p14), [P22](#p22), [P23](#p23), [P32](#p32), [P47](#p47) and [P65](#p65); before that,
 2026-10-10, [P63](#p63) and
 [P64](#p64) fixed the single-equality hash join's RIGHT layout and its operand
@@ -104,7 +104,7 @@ Suggested fix order, by silent blast radius:
 | ~~beside R13~~ | ~~[P66](#p66) grouped output is not the SELECT list~~, ~~[P60](#p60) unknown `GROUP BY` column~~ | ✅ **Fixed 2026-12-25** — 222 → **229 AGREE**. One cause: the grouped table was built as keys plus aggregates and never matched to the SELECT list. Spun off [P67](#p67) |
 | then | [P20](#p20) `\|\|` with NULL | Decision already taken, but it is an operator in the value evaluator, so it is one fix now that R13 is done |
 | 9f | [P42](#p42) `MODE` is numeric-only | Companion to [R12](ENGINE_REFACTORING.md#r12), and cheap if taken with it: the shadowed implementation already handles non-numerics and preserves type, so the fix is largely to stop the live path throwing away what it knows. Also buys the corpus its clearest tie-break case |
-| 10 | [P25](#p25), [P26](#p26), [P67](#p67) | Hard errors — visible, so less urgent than any of the above |
+| 10 | [P25](#p25), [P67](#p67) | Hard errors — visible, so less urgent than any of the above |
 | ~~10~~ | ~~[P68](#p68) `__expr_1` in `SELECT *`~~ | ✅ **Fixed 2027-01-01**, with P81 |
 | ~~next~~ | ~~[P71](#p71) a method call ignores its table prefix~~ | ✅ **Fixed 2026-12-27**. Found [P72](#p72) |
 | ~~next~~ | ~~[P72](#p72) a SELECT alias beats a real column in WHERE and GROUP BY~~ | ✅ **Fixed 2026-12-27** |
@@ -112,7 +112,7 @@ Suggested fix order, by silent blast radius:
 | ~~next~~ | ~~[P81](#p81) a computed `IN` reads the wrong table in a join~~ | ✅ **Fixed 2027-01-01**, by deleting a rewriter |
 | ~~next~~ | ~~[P82](#p82) HAVING confuses `COUNT(x)` with `COUNT(DISTINCT x)`~~ | ✅ **Fixed 2027-01-01**, with [P74](#p74) |
 | ~~next~~ | ~~[P83](#p83) QUALIFY is ignored in nested queries~~, ~~[P15](#p15)~~ | ✅ **Fixed 2027-01-01** |
-| with [P26](#p26) | [P87](#p87) a window beside an ungrouped aggregate | Silent |
+| ~~next~~ | ~~[P26](#p26), [P87](#p87) window functions in a grouped query~~, ~~[P88](#p88) NULL ranks~~ | ✅ **Fixed 2027-01-01** |
 | with P73 | [P84](#p84) a reused CTE name means the outer one | Silent, but rare |
 | then | [P85](#p85) DISTINCT with an unselected ORDER BY | Silent |
 | ~~next~~ | ~~[P79](#p79) OFFSET without LIMIT is ignored~~ | ✅ **Fixed 2027-01-01** |
@@ -1318,8 +1318,9 @@ out of date.
   this looks like an evaluator restriction rather than a traversal gap.
 
 ### P26 — A window function over an aggregate is rejected under `GROUP BY`
-- **Status:** 🔴 OPEN
-- **Corpus:** `09_window.toml :: win_over_aggregate_with_group_by` (GAP).
+- **Status:** ✅ FIXED 2027-01-01
+- **Corpus:** `09_window.toml :: win_over_aggregate_with_group_by`, `grouped_window_*`,
+  `grouped_qualify_*`.
 - **Observed:** `SELECT team, SUM(score) AS s, RANK() OVER (ORDER BY SUM(score)
   DESC) FROM ... GROUP BY team` → "Expression 'v' must appear in GROUP BY
   clause". The window alias is being subjected to the GROUP BY validity check,
@@ -1329,7 +1330,13 @@ out of date.
   group" shape. `CLAUDE.md` already documents a CTE workaround ("Window
   functions can't handle expressions directly. Use CTEs to pre-calculate"), so
   this restriction is known in practice but was never written down as a gap.
-- **Decision:** **Fix.** Exclude window-function outputs from the GROUP BY
+- **Fix:** such a query runs in two steps (`src/data/grouped_windows.rs`). The
+  grouped step computes the keys and aggregates, and the rest of the query,
+  QUALIFY included, then runs over the groups like any ungrouped query. Also
+  closes [P87](#p87).
+- **Left:** PARTITION BY takes only column names, grouped or not, so
+  `PARTITION BY COUNT(*)` is a parse error. Name it in the SELECT list instead.
+- **Decision (2026-08):** **Fix.** Exclude window-function outputs from the GROUP BY
   validity check; they belong to the post-aggregation stage. Note this is the
   same pipeline-position confusion as P21, approached from the other end — both
   come down to *when* windows are evaluated relative to the rest of the query.
@@ -3203,8 +3210,7 @@ out of date.
   the rows QUALIFY drops. What the condition reads is computed beside them in
   hidden columns. Also closes [P15](#p15). `QualifyToWhereTransformer` and
   `--no-qualify-to-where` are gone.
-- **Left:** QUALIFY in a grouped query is a clear error, and waits for
-  [P26](#p26). Without any window function, we accept QUALIFY and DuckDB does not.
+- **Left:** grouped queries followed with [P26](#p26). Without any window function, we accept QUALIFY and DuckDB does not.
 - **Found:** 2027-01-01, R15 review.
 
 ### P84 — A CTE name reused in an inner query means the outer one
@@ -3236,12 +3242,24 @@ out of date.
 - **Found:** 2027-01-01, while moving QUALIFY into the engine.
 
 ### P87 — A window function beside an ungrouped aggregate gives a row per input row
-- **Status:** 🔴 OPEN — **silent**
-- **Corpus:** `09_window.toml :: window_beside_ungrouped_aggregate` (DIFFER)
-- **Observed:** `SELECT COUNT(*), ROW_NUMBER() OVER () FROM t` returns every row,
+- **Status:** ✅ FIXED 2027-01-01, with [P26](#p26) — was silent
+- **Corpus:** `09_window.toml :: window_beside_ungrouped_aggregate`,
+  `ungrouped_aggregate_window_*`
+- **Observed:** `SELECT COUNT(*), ROW_NUMBER() OVER () FROM t` returned every row,
   where DuckDB returns one.
-- **Fix idea:** with [P26](#p26): window functions run on the grouped rows.
 - **Found:** 2027-01-01, while moving QUALIFY into the engine.
+
+### P88 — `RANK` and `DENSE_RANK` put NULLs first
+- **Status:** ✅ FIXED 2027-01-01 — was silent
+- **Corpus:** `09_window.toml :: rank_*`, `dense_rank_nulls_ascending`
+- **Observed:** `RANK() OVER (ORDER BY score)` gave rows with no score rank 1,
+  beside the real first row, though they sort last. `NULLS FIRST` and
+  `NULLS LAST` were ignored.
+- **Cause:** the two had their own comparison, missed when [P13](#p13) changed
+  where NULLs sort. They also rescanned the partition for every row: 8 s for
+  30,000 rows.
+- **Fix:** they read the tie groups that `PERCENT_RANK` already used.
+- **Found:** 2027-01-01, comparing grouped window queries with DuckDB.
 
 ---
 

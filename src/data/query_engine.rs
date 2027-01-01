@@ -11,6 +11,7 @@ use crate::data::arithmetic_evaluator::ArithmeticEvaluator;
 use crate::data::data_view::DataView;
 use crate::data::datatable::{DataColumn, DataRow, DataTable, DataValue};
 use crate::data::group_by_expressions::GroupByExpressions;
+use crate::data::grouped_windows::{split_grouped_windows, GroupedWindows};
 use crate::data::hash_join::HashJoinExecutor;
 use crate::data::row_expanders::RowExpanderRegistry;
 use crate::data::select_aliases::resolve_select_aliases;
@@ -1790,28 +1791,19 @@ impl QueryEngine {
         let mut view = DataView::new(table.clone());
         view = view.with_rows(visible_rows);
 
-        // QUALIFY filters rows by their window functions, and a grouped query has
-        // none to offer yet (P26).
-        if statement.qualify.is_some()
-            && (statement.group_by.is_some()
-                || statement.having.is_some()
-                || statement.select_items.iter().any(
-                    |item| matches!(item, SelectItem::Expression { expr, .. } if contains_aggregate(expr)),
-                ))
-        {
-            return Err(anyhow!(
-                "QUALIFY is not supported in a query with GROUP BY or aggregates; group in a CTE first"
-            ));
-        }
+        // Window functions and QUALIFY in a grouped query run on the grouped rows
+        let grouped_windows = split_grouped_windows(&statement)?;
 
         // Handle GROUP BY if present. HAVING without one tests the whole input as a
         // single group.
         let group_by = match (&statement.group_by, &statement.having) {
             (None, Some(_)) => Some(Vec::new()),
+            (None, None) if grouped_windows.is_some() => Some(Vec::new()),
             (group_by, _) => group_by.clone(),
         };
         if let Some(group_by_exprs) = &group_by {
-            if !group_by_exprs.is_empty() || statement.having.is_some() {
+            if !group_by_exprs.is_empty() || statement.having.is_some() || grouped_windows.is_some()
+            {
                 debug!("QueryEngine: Processing GROUP BY: {:?}", group_by_exprs);
 
                 plan.begin_step(
@@ -1828,7 +1820,9 @@ impl QueryEngine {
                 view = self.apply_group_by(
                     view,
                     group_by_exprs,
-                    &statement.select_items,
+                    grouped_windows
+                        .as_ref()
+                        .map_or(&statement.select_items, |split| &split.grouped_items),
                     statement.having.as_ref(),
                     plan,
                 )?;
@@ -1840,6 +1834,21 @@ impl QueryEngine {
                     group_start.elapsed().as_secs_f64() * 1000.0
                 ));
                 plan.end_step();
+
+                if let Some(GroupedWindows { statement, .. }) = &grouped_windows {
+                    view = match &statement.qualify {
+                        Some(qualify) => {
+                            self.apply_qualify(view, qualify, statement, exec_context, plan)?
+                        }
+                        None => self.apply_select_items(
+                            view,
+                            &statement.select_items,
+                            statement,
+                            exec_context,
+                            plan,
+                        )?,
+                    };
+                }
             }
         } else {
             // Apply column projection or computed expressions (SELECT clause) - do this AFTER filtering

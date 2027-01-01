@@ -1,3 +1,4 @@
+use crate::data::grouped_windows::is_grouped;
 use crate::query_plan::{QueryPlan, WorkUnit, WorkUnitExpression, WorkUnitType};
 use crate::sql::parser::ast::{
     CTEType, ColumnRef, SelectItem, SelectStatement, SqlExpression, WhereClause, CTE,
@@ -202,6 +203,12 @@ impl ExpressionLifter {
         stmt: &SelectStatement,
     ) -> Vec<(String, SqlExpression)> {
         let mut dependencies = Vec::new();
+
+        // The engine resolves these itself in a grouped query, where a CTE over the
+        // ungrouped rows would be wrong
+        if is_grouped(stmt) {
+            return dependencies;
+        }
 
         // Extract all aliases defined in SELECT
         let mut aliases = std::collections::HashMap::new();

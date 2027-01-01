@@ -84,6 +84,11 @@ Those are kept now, and the result is parsed again and compared before it is
 returned. The Neovim plugin leaves the buffer alone when formatting fails.
 
 ### 🐛 Bug Fixes
+- Window functions and `QUALIFY` work in a query with `GROUP BY` or aggregates, as
+  in `RANK() OVER (ORDER BY SUM(x))`. `SELECT COUNT(*), ROW_NUMBER() OVER ()`
+  returned a row per input row, and now returns one.
+- `RANK` and `DENSE_RANK` gave NULLs rank 1 in an ascending order, although they
+  sort last. Both are also much faster on large partitions.
 - `QUALIFY` was ignored in a CTE, derived table, subquery or `UNION` arm.
 - `QUALIFY` now takes a window function directly, as in
   `QUALIFY ROW_NUMBER() OVER (...) = 1`. The `--no-qualify-to-where` switch is gone.

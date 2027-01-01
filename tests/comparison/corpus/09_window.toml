@@ -286,10 +286,7 @@ expect = "GAP"
 id = "win_over_aggregate_with_group_by"
 data = "null_edges.csv"
 sql = "SELECT team, SUM(score) AS s, RANK() OVER (ORDER BY SUM(score) DESC) AS v FROM null_edges WHERE score IS NOT NULL GROUP BY team ORDER BY team"
-expect = "GAP"
-# P26: "Expression 'v' must appear in GROUP BY clause". Ranking groups by an
-# aggregate is the standard "top N per group" shape, and the CTE workaround in
-# CLAUDE.md exists precisely because of this.
+# P26, fixed 2027-01-01: windows run on the grouped rows.
 
 # --- P15: QUALIFY does not accept an INLINE window function ---
 
@@ -393,8 +390,6 @@ sql = "SELECT id, ROW_NUMBER() OVER (PARTITION BY team ORDER BY id) AS score FRO
 id = "qualify_grouped"
 data = "null_edges.csv"
 sql = "SELECT team, COUNT(*) AS n FROM null_edges GROUP BY team QUALIFY ROW_NUMBER() OVER (ORDER BY team) = 1"
-expect = "GAP"
-# P26: a grouped query has no window functions yet.
 
 [[case]]
 id = "star_exclude_beside_an_expression"
@@ -406,5 +401,110 @@ sql = "SELECT * EXCLUDE (team, label), id * 2 AS twice FROM null_edges ORDER BY 
 id = "window_beside_ungrouped_aggregate"
 data = "null_edges.csv"
 sql = "SELECT COUNT(*) AS n, ROW_NUMBER() OVER () AS rn FROM null_edges"
-expect = "DIFFER"
 # P87
+
+# --- Window functions in a grouped query (P26, P87) ---
+
+[[case]]
+id = "grouped_window_of_aggregate"
+data = "null_edges.csv"
+sql = "SELECT team, SUM(score) * 1.0 / SUM(SUM(score)) OVER () AS share FROM null_edges GROUP BY team ORDER BY team"
+
+[[case]]
+id = "grouped_window_running_count"
+data = "null_edges.csv"
+sql = "SELECT team, SUM(COUNT(*)) OVER (ORDER BY team) AS r FROM null_edges GROUP BY team ORDER BY team"
+
+[[case]]
+id = "grouped_window_lag_difference"
+data = "null_edges.csv"
+sql = "SELECT team, COUNT(*) - LAG(COUNT(*)) OVER (ORDER BY team) AS d FROM null_edges GROUP BY team ORDER BY team"
+
+[[case]]
+id = "grouped_window_partition_by_key"
+data = "null_edges.csv"
+sql = "SELECT team, score, ROW_NUMBER() OVER (PARTITION BY team ORDER BY score) AS rn FROM null_edges GROUP BY team, score ORDER BY team, score"
+
+[[case]]
+id = "grouped_window_orders_by_alias"
+data = "null_edges.csv"
+sql = "SELECT team, SUM(score) AS s, RANK() OVER (ORDER BY s DESC NULLS LAST) AS v FROM null_edges GROUP BY team ORDER BY team"
+
+[[case]]
+id = "grouped_window_orders_by_expression"
+data = "null_edges.csv"
+sql = "SELECT team, RANK() OVER (ORDER BY SUM(score) / COUNT(*) DESC NULLS LAST) AS v FROM null_edges GROUP BY team ORDER BY team"
+
+[[case]]
+id = "grouped_window_having_alias"
+data = "null_edges.csv"
+sql = "SELECT team, SUM(score) AS s, ROW_NUMBER() OVER (ORDER BY team) AS rn FROM null_edges GROUP BY team HAVING s > 20 ORDER BY rn"
+
+[[case]]
+id = "grouped_window_key_expression"
+data = "null_edges.csv"
+sql = "SELECT UPPER(team) AS u, ROW_NUMBER() OVER (ORDER BY UPPER(team)) AS rn FROM null_edges GROUP BY u ORDER BY rn"
+
+[[case]]
+id = "grouped_window_in_order_by"
+data = "null_edges.csv"
+sql = "SELECT team FROM null_edges GROUP BY team ORDER BY ROW_NUMBER() OVER (ORDER BY COUNT(*) DESC, team)"
+
+[[case]]
+id = "grouped_window_in_subquery"
+data = "null_edges.csv"
+sql = "SELECT id FROM null_edges WHERE team IN (SELECT team FROM null_edges GROUP BY team QUALIFY ROW_NUMBER() OVER (ORDER BY team) = 1) ORDER BY id"
+
+[[case]]
+id = "grouped_qualify_alias"
+data = "null_edges.csv"
+sql = "SELECT team, ROW_NUMBER() OVER (ORDER BY team) AS rn FROM null_edges GROUP BY team QUALIFY rn <= 2 ORDER BY rn"
+
+[[case]]
+id = "grouped_qualify_after_having"
+data = "null_edges.csv"
+sql = "SELECT team, COUNT(*) AS n FROM null_edges GROUP BY team HAVING COUNT(*) > 1 QUALIFY ROW_NUMBER() OVER (ORDER BY team) = 1"
+
+[[case]]
+id = "ungrouped_aggregate_window_no_rows"
+data = "null_edges.csv"
+sql = "SELECT COUNT(*) AS n, ROW_NUMBER() OVER () AS rn FROM null_edges WHERE id > 99"
+
+[[case]]
+id = "ungrouped_aggregate_window_and_column"
+data = "null_edges.csv"
+sql = "SELECT id, COUNT(*) AS n, ROW_NUMBER() OVER () AS rn FROM null_edges"
+expect = "BOTH_ERR"
+
+[[case]]
+id = "grouped_window_of_ungrouped_column"
+data = "null_edges.csv"
+sql = "SELECT team, ROW_NUMBER() OVER (ORDER BY score) AS rn FROM null_edges GROUP BY team"
+expect = "BOTH_ERR"
+
+# --- NULLs rank where they sort (P88) ---
+
+[[case]]
+id = "rank_nulls_ascending"
+data = "null_edges.csv"
+sql = "SELECT id, RANK() OVER (ORDER BY score) AS r FROM null_edges ORDER BY id"
+
+[[case]]
+id = "dense_rank_nulls_ascending"
+data = "null_edges.csv"
+sql = "SELECT id, DENSE_RANK() OVER (ORDER BY score) AS r FROM null_edges ORDER BY id"
+
+[[case]]
+id = "rank_nulls_first_descending"
+data = "null_edges.csv"
+sql = "SELECT id, RANK() OVER (ORDER BY score DESC NULLS FIRST) AS r, DENSE_RANK() OVER (ORDER BY score DESC NULLS FIRST) AS d FROM null_edges ORDER BY id"
+
+[[case]]
+id = "rank_nulls_two_keys"
+data = "null_edges.csv"
+sql = "SELECT id, RANK() OVER (ORDER BY team, score DESC) AS r, DENSE_RANK() OVER (PARTITION BY team ORDER BY score) AS d FROM null_edges ORDER BY id"
+
+[[case]]
+id = "rank_without_order"
+data = "null_edges.csv"
+sql = "SELECT id, RANK() OVER (PARTITION BY team) AS r, DENSE_RANK() OVER () AS d FROM null_edges ORDER BY id"

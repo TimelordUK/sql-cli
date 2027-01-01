@@ -332,7 +332,7 @@ fn take_aggregates(expr: SqlExpression, found: &mut Vec<SqlExpression>) -> SqlEx
 }
 
 /// The name a GROUP BY key goes by when no SELECT item names it
-fn key_name(position: usize, group_expr: &SqlExpression) -> String {
+pub(crate) fn key_name(position: usize, group_expr: &SqlExpression) -> String {
     match group_expr {
         SqlExpression::Column(column_ref) => column_ref.name.clone(),
         _ => format!("group_expr_{}", position + 1),
@@ -467,7 +467,7 @@ fn check_columns_exist(
 }
 
 /// Check if two expressions are equivalent (for GROUP BY validation)
-fn expressions_match(expr1: &SqlExpression, expr2: &SqlExpression) -> bool {
+pub(crate) fn expressions_match(expr1: &SqlExpression, expr2: &SqlExpression) -> bool {
     // Simple equality check for now
     // Could be enhanced to handle semantic equivalence
     format!("{:?}", expr1) == format!("{:?}", expr2)
