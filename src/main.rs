@@ -441,7 +441,6 @@ struct NonInteractiveArgs {
     lift_in_arg: bool,
     debug_arg: bool,
     no_order_by_expansion_arg: bool,
-    no_qualify_to_where_arg: bool,
     no_expression_lifter_arg: bool,
     no_cte_hoister_arg: bool,
     limit_arg: Option<usize>,
@@ -551,8 +550,6 @@ fn parse_non_interactive_args(args: &[String]) -> NonInteractiveArgs {
             .any(|arg| arg == "--debug" || arg == "--debug-trace"),
 
         no_order_by_expansion_arg: args.iter().any(|arg| arg == "--no-order-by-expansion"),
-
-        no_qualify_to_where_arg: args.iter().any(|arg| arg == "--no-qualify-to-where"),
 
         no_expression_lifter_arg: args.iter().any(|arg| arg == "--no-expression-lifter"),
 
@@ -927,7 +924,6 @@ fn handle_execute_statement(
         false, // auto_hide_empty
         false, // no_expression_lifter
         false, // no_order_by_expansion
-        false, // no_qualify_to_where
         false, // no_cte_hoister
         false, // debug_trace
     );
@@ -1617,7 +1613,6 @@ fn handle_non_interactive_query(
         styled: parsed_args.styled_arg,
         style_file: parsed_args.style_file_arg.clone(),
         no_order_by_expansion: parsed_args.no_order_by_expansion_arg,
-        no_qualify_to_where: parsed_args.no_qualify_to_where_arg,
         no_expression_lifter: parsed_args.no_expression_lifter_arg,
         no_cte_hoister: parsed_args.no_cte_hoister_arg,
         delimiter_override: parsed_args.delimiter_arg,

@@ -305,19 +305,12 @@ sql = "SELECT region, amount, ROW_NUMBER() OVER (PARTITION BY region ORDER BY am
 id = "qualify_row_number"
 data = "international_sales.csv"
 sql = "SELECT region, amount FROM international_sales QUALIFY ROW_NUMBER() OVER (PARTITION BY region ORDER BY amount DESC) = 1 ORDER BY region"
-expect = "GAP"
-# P15: "Expected column name, got: WindowFunction { ... }" from
-# WHERE (now `where_predicate.rs`). The design is ExpressionLifter-first — window
-# functions are hoisted to a CTE column, then QUALIFY becomes a WHERE on that
-# column. But the lifter only walks the SELECT list, so a window function
-# written inline in QUALIFY is never lifted and arrives at the WHERE filter
-# as a raw WindowFunction. Fix site is `expression_lifter`, not QUALIFY.
+# P15, fixed 2027-01-01: the engine evaluates QUALIFY itself.
 
 [[case]]
 id = "qualify_inline_with_where"
 data = "international_sales.csv"
 sql = "SELECT region, amount FROM international_sales WHERE amount < 3000 QUALIFY ROW_NUMBER() OVER (PARTITION BY region ORDER BY amount DESC) = 1 ORDER BY region"
-expect = "GAP"
 # P15, added 2026-09-13 as a guard. QUALIFY must rank the rows the WHERE kept:
 # DuckDB returns Europe 2799.99, North America 2499.99, Oceania 2199.5. During
 # the P46 fix the WHERE evaluator briefly learned to evaluate a raw window
@@ -343,3 +336,75 @@ expect = "OURS_ONLY"
 # works; if you change WHERE filtering or ExpressionLifter, run that Rust
 # module. The original note here blamed the lifter for not walking WHERE -- it
 # does; see P37 in docs/SQL_PARITY.md for the actual cause.
+
+# --- QUALIFY in the engine (P83, P15) ---
+
+[[case]]
+id = "qualify_select_windows_see_dropped_rows"
+data = "null_edges.csv"
+sql = "SELECT id, COUNT(*) OVER (PARTITION BY team) AS n FROM null_edges QUALIFY ROW_NUMBER() OVER (PARTITION BY team ORDER BY id) = 1 ORDER BY id"
+
+[[case]]
+id = "qualify_compares_column_with_window"
+data = "null_edges.csv"
+sql = "SELECT id, score FROM null_edges QUALIFY score > AVG(score) OVER (PARTITION BY team) ORDER BY id"
+
+[[case]]
+id = "qualify_null_is_dropped"
+data = "null_edges.csv"
+sql = "SELECT id FROM null_edges QUALIFY LAG(score) OVER (ORDER BY id) > 10 ORDER BY id"
+
+[[case]]
+id = "qualify_star"
+data = "null_edges.csv"
+sql = "SELECT * FROM null_edges QUALIFY ROW_NUMBER() OVER (PARTITION BY team ORDER BY id) = 1 ORDER BY id"
+
+[[case]]
+id = "qualify_star_exclude"
+data = "null_edges.csv"
+sql = "SELECT * EXCLUDE (team, label) FROM null_edges QUALIFY ROW_NUMBER() OVER (PARTITION BY team ORDER BY id) = 1 ORDER BY id"
+
+[[case]]
+id = "qualify_distinct"
+data = "null_edges.csv"
+sql = "SELECT DISTINCT team FROM null_edges QUALIFY ROW_NUMBER() OVER (PARTITION BY team ORDER BY id) <= 2 ORDER BY team"
+
+[[case]]
+id = "qualify_order_by_unselected"
+data = "null_edges.csv"
+sql = "SELECT team FROM null_edges QUALIFY ROW_NUMBER() OVER (PARTITION BY team ORDER BY id) = 1 ORDER BY id"
+
+[[case]]
+id = "qualify_with_subquery"
+data = "null_edges.csv"
+sql = "SELECT id FROM null_edges QUALIFY ROW_NUMBER() OVER (PARTITION BY team ORDER BY id) IN (SELECT id FROM null_edges WHERE id < 3) ORDER BY id"
+
+[[case]]
+id = "qualify_in_case"
+data = "null_edges.csv"
+sql = "SELECT id FROM null_edges QUALIFY CASE WHEN ROW_NUMBER() OVER (PARTITION BY team ORDER BY id) = 1 THEN 1 ELSE 0 END = 1 ORDER BY id"
+
+[[case]]
+id = "qualify_alias_of_a_real_column"
+data = "null_edges.csv"
+sql = "SELECT id, ROW_NUMBER() OVER (PARTITION BY team ORDER BY id) AS score FROM null_edges QUALIFY score = 1 ORDER BY id"
+
+[[case]]
+id = "qualify_grouped"
+data = "null_edges.csv"
+sql = "SELECT team, COUNT(*) AS n FROM null_edges GROUP BY team QUALIFY ROW_NUMBER() OVER (ORDER BY team) = 1"
+expect = "GAP"
+# P26: a grouped query has no window functions yet.
+
+[[case]]
+id = "star_exclude_beside_an_expression"
+data = "null_edges.csv"
+sql = "SELECT * EXCLUDE (team, label), id * 2 AS twice FROM null_edges ORDER BY id"
+# P86: this crashed.
+
+[[case]]
+id = "window_beside_ungrouped_aggregate"
+data = "null_edges.csv"
+sql = "SELECT COUNT(*) AS n, ROW_NUMBER() OVER () AS rn FROM null_edges"
+expect = "DIFFER"
+# P87

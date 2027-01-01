@@ -234,25 +234,21 @@ sql = "SELECT team FROM null_edges GROUP BY team HAVING COUNT(*) IN (SELECT COUN
 id = "qualify_inside_cte"
 data = "null_edges.csv"
 sql = "WITH c AS (SELECT id, ROW_NUMBER() OVER (PARTITION BY team ORDER BY id) AS rn FROM null_edges QUALIFY rn = 1) SELECT COUNT(*) AS n FROM c"
-expect = "DIFFER"
 
 [[case]]
 id = "qualify_inside_derived"
 data = "null_edges.csv"
 sql = "SELECT COUNT(*) AS n FROM (SELECT id, ROW_NUMBER() OVER (PARTITION BY team ORDER BY id) AS rn FROM null_edges QUALIFY rn = 1) t"
-expect = "DIFFER"
 
 [[case]]
 id = "qualify_inside_subquery"
 data = "null_edges.csv"
 sql = "SELECT id FROM null_edges WHERE id IN (SELECT id FROM null_edges QUALIFY ROW_NUMBER() OVER (PARTITION BY team ORDER BY id) = 1) ORDER BY id"
-expect = "DIFFER"
 
 [[case]]
 id = "qualify_inside_union_arm"
 data = "null_edges.csv"
 sql = "SELECT 0 AS id, 0 AS rn UNION ALL SELECT id, ROW_NUMBER() OVER (PARTITION BY team ORDER BY id) AS rn FROM null_edges QUALIFY rn = 1 ORDER BY id"
-expect = "DIFFER"
 
 [[case]]
 id = "cte_name_reused_inside"

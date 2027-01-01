@@ -227,7 +227,6 @@ pub struct NonInteractiveConfig {
     pub styled: bool,                 // Whether to apply color styling rules
     pub style_file: Option<String>,   // Path to YAML style configuration file
     pub no_order_by_expansion: bool,  // Disable ORDER BY aggregate expansion
-    pub no_qualify_to_where: bool,    // Disable QUALIFY to WHERE transformation
     pub no_expression_lifter: bool,   // Disable expression lifting transformer
     pub no_cte_hoister: bool,         // Disable CTE hoisting transformer
     pub delimiter_override: Option<u8>, // Explicit --delimiter flag; overrides extension auto-detect
@@ -239,7 +238,6 @@ fn make_transformer_config(config: &NonInteractiveConfig) -> crate::query_plan::
         enable_pivot_expander: true, // Always enabled
         enable_expression_lifter: !config.no_expression_lifter,
         enable_order_by_expansion: !config.no_order_by_expansion,
-        enable_qualify_to_where: !config.no_qualify_to_where,
         enable_ilike_to_like: true, // Always enabled
         enable_cte_hoister: !config.no_cte_hoister,
     }
@@ -485,7 +483,6 @@ pub fn execute_non_interactive(config: NonInteractiveConfig) -> Result<()> {
         config.auto_hide_empty,
         config.no_expression_lifter,
         config.no_order_by_expansion,
-        config.no_qualify_to_where,
         config.no_cte_hoister,
         config.debug_trace,
     );
@@ -747,7 +744,6 @@ pub fn execute_script(config: NonInteractiveConfig) -> Result<()> {
         config.auto_hide_empty,
         config.no_expression_lifter,
         config.no_order_by_expansion,
-        config.no_qualify_to_where,
         config.no_cte_hoister,
         false, // debug_trace - not used in script mode
     );

@@ -87,7 +87,6 @@ impl ExecutionConfig {
     /// Disable all preprocessing transformers
     pub fn without_preprocessing(mut self) -> Self {
         self.transformer_config.enable_expression_lifter = false;
-        self.transformer_config.enable_qualify_to_where = false;
         self.transformer_config.enable_cte_hoister = false;
         self
     }
@@ -100,7 +99,6 @@ impl ExecutionConfig {
         auto_hide_empty: bool,
         no_expression_lifter: bool,
         no_order_by_expansion: bool,
-        no_qualify_to_where: bool,
         no_cte_hoister: bool,
         debug_trace: bool,
     ) -> Self {
@@ -113,7 +111,6 @@ impl ExecutionConfig {
                 enable_pivot_expander: true, // Always enabled
                 enable_expression_lifter: !no_expression_lifter,
                 enable_order_by_expansion: !no_order_by_expansion,
-                enable_qualify_to_where: !no_qualify_to_where,
                 enable_ilike_to_like: true, // Always enabled by default
                 enable_cte_hoister: !no_cte_hoister,
             },
@@ -139,7 +136,6 @@ mod tests {
 
         // All transformers enabled by default
         assert!(config.transformer_config.enable_expression_lifter);
-        assert!(config.transformer_config.enable_qualify_to_where);
         assert!(config.transformer_config.enable_cte_hoister);
     }
 
@@ -162,7 +158,6 @@ mod tests {
         let config = ExecutionConfig::new().without_preprocessing();
 
         assert!(!config.transformer_config.enable_expression_lifter);
-        assert!(!config.transformer_config.enable_qualify_to_where);
         assert!(!config.transformer_config.enable_cte_hoister);
     }
 
@@ -175,7 +170,6 @@ mod tests {
             false, // auto_hide_empty
             true,  // no_expression_lifter
             true,  // no_order_by_expansion
-            true,  // no_qualify_to_where
             true,  // no_cte_hoister
             false, // debug_trace
         );
@@ -184,7 +178,6 @@ mod tests {
         assert!(!config.show_sql_transformations);
         assert!(!config.case_insensitive);
         assert!(!config.transformer_config.enable_expression_lifter);
-        assert!(!config.transformer_config.enable_qualify_to_where);
         assert!(!config.transformer_config.enable_cte_hoister);
     }
 
@@ -197,7 +190,6 @@ mod tests {
             true,  // auto_hide_empty
             false, // no_expression_lifter
             false, // no_order_by_expansion
-            false, // no_qualify_to_where
             false, // no_cte_hoister
             true,  // debug_trace
         );
@@ -208,7 +200,6 @@ mod tests {
         assert!(config.auto_hide_empty);
         assert!(config.debug_trace);
         assert!(config.transformer_config.enable_expression_lifter);
-        assert!(config.transformer_config.enable_qualify_to_where);
         assert!(config.transformer_config.enable_cte_hoister);
     }
 
@@ -218,7 +209,6 @@ mod tests {
             enable_pivot_expander: true,
             enable_expression_lifter: true,
             enable_order_by_expansion: true,
-            enable_qualify_to_where: false,
             enable_ilike_to_like: true,
             enable_cte_hoister: true,
         };
@@ -226,7 +216,6 @@ mod tests {
         let config = ExecutionConfig::new().with_transformer_config(custom_transformer.clone());
 
         assert!(config.transformer_config.enable_expression_lifter);
-        assert!(!config.transformer_config.enable_qualify_to_where);
         assert!(config.transformer_config.enable_cte_hoister);
     }
 }

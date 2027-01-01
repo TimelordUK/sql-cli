@@ -6,8 +6,7 @@ use anyhow::{anyhow, Result};
 
 /// A raw window function in a WHERE operand was not lifted to a CTE column.
 /// Evaluating it would compute the window over the rows the WHERE is still
-/// filtering, so an inline `QUALIFY ROW_NUMBER() OVER (...) = 1` combined with
-/// a WHERE would silently rank the unfiltered table (P15). `ArithmeticEvaluator`
+/// filtering, which would silently rank the unfiltered table (P15). `ArithmeticEvaluator`
 /// would evaluate one quietly, so WHERE has to refuse it first.
 fn reject_unlifted_window(expr: &SqlExpression) -> Result<()> {
     match expr {
@@ -505,7 +504,7 @@ mod operand_resolution_tests {
 
     #[test]
     fn a_raw_window_operand_errors_rather_than_ranking_unfiltered_rows() {
-        // An inline QUALIFY reaches here unlifted (P15). Evaluating it would
+        // Evaluating one would (P15)
         // rank the rows the WHERE has not yet filtered -- a silent wrong answer.
         let t = pairs();
         let err = try_eval(&t, "ROW_NUMBER() OVER (ORDER BY a) = 1", 0)

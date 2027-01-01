@@ -25,6 +25,7 @@ use crate::sql::parser::ast::QuoteStyle;
 use crate::sql::parser::ast::SetOperation;
 use crate::sql::parser::ast::TableSource;
 use crate::sql::parser::ast::WindowSpec;
+use crate::sql::parser::walk::map_children;
 use crate::sql::recursive_parser::{
     CTEType, OrderByItem, Parser, SelectItem, SelectStatement, SortDirection, SqlExpression,
     TableFunction,
@@ -272,6 +273,36 @@ impl Default for QueryEngine {
     fn default() -> Self {
         Self::new()
     }
+}
+
+const HIDDEN_QUALIFY_PREFIX: &str = "__hidden_qualify_";
+
+fn qualify_operand_name(i: usize) -> String {
+    format!("{HIDDEN_QUALIFY_PREFIX}{}", i + 1)
+}
+
+/// Replace what a QUALIFY condition reads from the source with references to hidden
+/// columns, collecting the expressions for them in order. A name that is no source
+/// column is left alone: it is a SELECT alias, and read from the output.
+fn take_qualify_operands(
+    expr: SqlExpression,
+    source: &DataTable,
+    operands: &mut Vec<SqlExpression>,
+) -> SqlExpression {
+    let from_source = match &expr {
+        SqlExpression::WindowFunction { .. } => true,
+        SqlExpression::Column(column) => {
+            column.table_prefix.is_some() || source.get_column_index(&column.name).is_some()
+        }
+        _ => false,
+    };
+    if from_source {
+        operands.push(expr);
+        return SqlExpression::Column(ColumnRef::unquoted(qualify_operand_name(
+            operands.len() - 1,
+        )));
+    }
+    map_children(expr, |child| take_qualify_operands(child, source, operands))
 }
 
 impl QueryEngine {
@@ -685,8 +716,8 @@ impl QueryEngine {
 
     /// Execute a SQL query on a `DataTable` and return a `DataView`.
     ///
-    /// The bare engine: no rewriters run, so HAVING with an aggregate and QUALIFY do
-    /// not work. Anything a user types goes through `StatementExecutor` (P80).
+    /// The bare engine: no rewriters run, so ILIKE, PIVOT and some ORDER BY
+    /// expressions do not work. Anything a user types goes through `StatementExecutor` (P80).
     pub fn execute(&self, table: Arc<DataTable>, sql: &str) -> Result<DataView> {
         let (view, _plan) = self.execute_with_plan(table, sql)?;
         Ok(view)
@@ -1759,6 +1790,20 @@ impl QueryEngine {
         let mut view = DataView::new(table.clone());
         view = view.with_rows(visible_rows);
 
+        // QUALIFY filters rows by their window functions, and a grouped query has
+        // none to offer yet (P26).
+        if statement.qualify.is_some()
+            && (statement.group_by.is_some()
+                || statement.having.is_some()
+                || statement.select_items.iter().any(
+                    |item| matches!(item, SelectItem::Expression { expr, .. } if contains_aggregate(expr)),
+                ))
+        {
+            return Err(anyhow!(
+                "QUALIFY is not supported in a query with GROUP BY or aggregates; group in a CTE first"
+            ));
+        }
+
         // Handle GROUP BY if present. HAVING without one tests the whole input as a
         // single group.
         let group_by = match (&statement.group_by, &statement.having) {
@@ -1808,7 +1853,9 @@ impl QueryEngine {
                 // Apply select items if:
                 // 1. We have computed expressions or explicit columns
                 // 2. OR we have a mix of star and other items (e.g., SELECT *, computed_col)
-                if has_non_star_items || statement.select_items.len() > 1 {
+                if let Some(qualify) = &statement.qualify {
+                    view = self.apply_qualify(view, qualify, &statement, exec_context, plan)?;
+                } else if has_non_star_items || statement.select_items.len() > 1 {
                     view = self.apply_select_items(
                         view,
                         &statement.select_items,
@@ -2086,6 +2133,17 @@ impl QueryEngine {
                                 trailing_comment: None,
                             });
                         }
+                    }
+                }
+                SelectItem::StarExclude { .. } => {
+                    let kept =
+                        self.resolve_select_columns(source_table, std::slice::from_ref(item))?;
+                    for index in kept {
+                        expanded_items.push(SelectItem::Column {
+                            column: ColumnRef::unquoted(source_table.columns[index].name.clone()),
+                            leading_comments: vec![],
+                            trailing_comment: None,
+                        });
                     }
                 }
                 _ => expanded_items.push(item.clone()),
@@ -2410,6 +2468,53 @@ impl QueryEngine {
         // Return a view of the computed result
         // This is a temporary view for this query only
         Ok(DataView::new(Arc::new(computed_table)))
+    }
+
+    /// Apply SELECT, keeping only the rows where QUALIFY is TRUE.
+    ///
+    /// SELECT's own window functions must see the rows QUALIFY drops, so it filters
+    /// after they are computed. Each window function and source column it reads is
+    /// computed beside them, as a hidden column.
+    fn apply_qualify(
+        &self,
+        view: DataView,
+        qualify: &SqlExpression,
+        statement: &SelectStatement,
+        exec_context: Option<&ExecutionContext>,
+        plan: &mut ExecutionPlanBuilder,
+    ) -> Result<DataView> {
+        let mut operands = Vec::new();
+        let condition = take_qualify_operands(qualify.clone(), view.source(), &mut operands);
+
+        let mut select_items = statement.select_items.clone();
+        for (i, expr) in operands.into_iter().enumerate() {
+            select_items.push(SelectItem::Expression {
+                expr,
+                alias: qualify_operand_name(i),
+                leading_comments: vec![],
+                trailing_comment: None,
+            });
+        }
+        let view = self.apply_select_items(view, &select_items, statement, exec_context, plan)?;
+
+        plan.begin_step(StepType::Filter, "QUALIFY filtering".to_string());
+        plan.set_rows_in(view.row_count());
+        let mut kept = Vec::new();
+        {
+            let mut evaluator = ArithmeticEvaluator::new(view.source())
+                .with_case_insensitive(self.case_insensitive);
+            for &row in view.visible_row_indices() {
+                if evaluator.evaluate_predicate(&condition, row)?.is_true() {
+                    kept.push(row);
+                }
+            }
+        }
+        plan.set_rows_out(kept.len());
+        plan.end_step();
+
+        let mut view = view.with_rows(kept);
+        Self::hide_columns_with_prefix(&mut view, HIDDEN_QUALIFY_PREFIX);
+        Ok(view)
     }
 
     /// Apply SELECT with row expansion (for UNNEST, EXPLODE, etc.)

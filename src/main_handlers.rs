@@ -529,7 +529,6 @@ pub fn handle_distinct_column_flag(args: &[String]) -> Option<io::Result<()>> {
         styled: false,
         style_file: None,
         no_order_by_expansion: false,
-        no_qualify_to_where: false,
         no_expression_lifter: false,
         no_cte_hoister: false,
         delimiter_override: None,

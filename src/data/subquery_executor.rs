@@ -215,6 +215,10 @@ impl SubqueryExecutor {
             modified_statement.having = Some(self.process_expression(having)?);
         }
 
+        if let Some(ref qualify) = statement.qualify {
+            modified_statement.qualify = Some(self.process_expression(qualify)?);
+        }
+
         debug!("SubqueryExecutor: Subquery execution complete");
         Ok(modified_statement)
     }

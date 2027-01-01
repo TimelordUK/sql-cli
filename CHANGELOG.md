@@ -84,6 +84,10 @@ Those are kept now, and the result is parsed again and compared before it is
 returned. The Neovim plugin leaves the buffer alone when formatting fails.
 
 ### 🐛 Bug Fixes
+- `QUALIFY` was ignored in a CTE, derived table, subquery or `UNION` arm.
+- `QUALIFY` now takes a window function directly, as in
+  `QUALIFY ROW_NUMBER() OVER (...) = 1`. The `--no-qualify-to-where` switch is gone.
+- `SELECT * EXCLUDE (x), expression` crashed.
 - `GROUP BY` with very many groups is no longer slow: 200,000 groups took over two
   minutes, and now take under a second.
 - `HAVING` with an aggregate found nothing inside a subquery, as in

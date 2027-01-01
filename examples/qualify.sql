@@ -2,8 +2,7 @@
 -- QUALIFY clause: Snowflake-style filtering on window function results
 --
 -- QUALIFY allows filtering on window function results without nested subqueries.
--- The ExpressionLifter automatically detects QUALIFY references to window functions
--- and lifts them to CTEs, then QualifyToWhereTransformer converts QUALIFY to WHERE.
+-- It can name a SELECT alias, or use a window function directly.
 
 -- Example 1: Top 3 sales per region
 SELECT

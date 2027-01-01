@@ -11,7 +11,6 @@ pub mod into_clause_remover;
 pub mod order_by_alias_transformer;
 pub mod pipeline;
 pub mod pivot_expander;
-pub mod qualify_to_where_transformer;
 pub mod transformer_adapters;
 
 // Re-export main types
@@ -28,7 +27,6 @@ pub use ilike_to_like_transformer::ILikeToLikeTransformer;
 pub use into_clause_remover::IntoClauseRemover;
 pub use order_by_alias_transformer::OrderByAliasTransformer;
 pub use pivot_expander::PivotExpander;
-pub use qualify_to_where_transformer::QualifyToWhereTransformer;
 
 // Re-export pipeline types
 pub use pipeline::{
@@ -45,7 +43,6 @@ pub struct TransformerConfig {
     pub enable_pivot_expander: bool,
     pub enable_expression_lifter: bool,
     pub enable_order_by_expansion: bool,
-    pub enable_qualify_to_where: bool,
     pub enable_ilike_to_like: bool,
     pub enable_cte_hoister: bool,
 }
@@ -64,7 +61,6 @@ impl TransformerConfig {
             enable_pivot_expander: true,
             enable_expression_lifter: true,
             enable_order_by_expansion: true,
-            enable_qualify_to_where: true,
             enable_ilike_to_like: true,
             enable_cte_hoister: true,
         }
@@ -114,12 +110,6 @@ pub fn create_pipeline_with_config(
 
     if transformer_config.enable_expression_lifter {
         builder = builder.with_transformer(Box::new(ExpressionLifterTransformer::new()));
-    }
-
-    // QualifyToWhereTransformer must run after ExpressionLifter
-    // so that window functions are already lifted to CTEs
-    if transformer_config.enable_qualify_to_where {
-        builder = builder.with_transformer(Box::new(QualifyToWhereTransformer::new()));
     }
 
     // ILikeToLikeTransformer runs early before WHERE expansion

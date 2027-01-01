@@ -225,13 +225,10 @@ To add a new transformer:
 5. **PIVOT/UNPIVOT** - Transpose rows to columns
    - Could generate CASE expressions
 
-6. **QUALIFY clause** - Filter on window functions (Snowflake syntax)
-   - Essentially `WHERE` but for window functions (we have ExpressionLifter for this!)
-
-7. **Computed columns in CTEs** - More aggressive lifting
+6. **Computed columns in CTEs** - More aggressive lifting
    - Extract complex expressions to earlier CTEs
 
-8. **Aggregate expressions in ORDER BY** - `ORDER BY SUM(amount) DESC`
+7. **Aggregate expressions in ORDER BY** - `ORDER BY SUM(amount) DESC`
 
 ### Priority Ranking
 
@@ -242,7 +239,6 @@ To add a new transformer:
 
 **Medium Priority** (useful, but workarounds exist):
 4. PIVOT/UNPIVOT (can be done with CASE)
-5. QUALIFY clause (can use ExpressionLifter)
 
 **Low Priority** (complex, limited use cases):
 6. LATERAL joins
