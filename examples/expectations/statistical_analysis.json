@@ -100,6 +100,78 @@
   ],
   [
     {
+      "classification": "Potential Outlier",
+      "product": "Widget",
+      "region": "West",
+      "sales_amount": 28000,
+      "z_score": 2.08
+    },
+    {
+      "classification": "Above/Below Average",
+      "product": "Gadget",
+      "region": "West",
+      "sales_amount": 26000,
+      "z_score": 1.65
+    },
+    {
+      "classification": "Above/Below Average",
+      "product": "Widget",
+      "region": "East",
+      "sales_amount": 11000,
+      "z_score": -1.56
+    },
+    {
+      "classification": "Above/Below Average",
+      "product": "Gadget",
+      "region": "South",
+      "sales_amount": 25000,
+      "z_score": 1.44
+    },
+    {
+      "classification": "Above/Below Average",
+      "product": "Widget",
+      "region": "North",
+      "sales_amount": 12000,
+      "z_score": -1.35
+    },
+    {
+      "classification": "Above/Below Average",
+      "product": "Widget",
+      "region": "West",
+      "sales_amount": 24000,
+      "z_score": 1.22
+    },
+    {
+      "classification": "Above/Below Average",
+      "product": "Gadget",
+      "region": "East",
+      "sales_amount": 13000,
+      "z_score": -1.13
+    },
+    {
+      "classification": "Above/Below Average",
+      "product": "Widget",
+      "region": "East",
+      "sales_amount": 13000,
+      "z_score": -1.13
+    },
+    {
+      "classification": "Above/Below Average",
+      "product": "Widget",
+      "region": "South",
+      "sales_amount": 23000,
+      "z_score": 1.01
+    },
+    {
+      "classification": "Normal Range",
+      "product": "Gadget",
+      "region": "North",
+      "sales_amount": 14000,
+      "z_score": -0.92
+    }
+  ],
+  [
+    {
       "coefficient_of_variation": 28.05,
       "mean": 17615.38,
       "n": 13,

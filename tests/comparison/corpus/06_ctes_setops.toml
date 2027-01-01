@@ -62,10 +62,8 @@ sql = "SELECT symbol, price FROM trades WHERE price > (WITH avg_cte AS (SELECT A
 id = "scalar_subquery_in_cte_select_list"
 data = "international_sales.csv"
 sql = "WITH z AS (SELECT region, amount - (SELECT AVG(amount) FROM international_sales) AS d FROM international_sales) SELECT region, d FROM z ORDER BY region, d"
-expect = "GAP"
-# P38, added 2026-09-02. "Unsupported expression type for arithmetic
-# evaluation: ScalarSubquery { ... }". A scalar subquery in a CTE body's SELECT
-# list is never evaluated. Located by the two controls below: the same
+# P38, added 2026-09-02, fixed 2027-01-01. A scalar subquery in a CTE body's
+# SELECT list was never evaluated. Located by the two controls below: the same
 # expression at the top level AGREEs, and plain arithmetic inside a CTE AGREEs
 # -- so this is the CTE SELECT-list path specifically, not scalar subqueries
 # and not CTEs.

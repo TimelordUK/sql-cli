@@ -5,7 +5,8 @@ use sql_cli::{
     chart::{ChartEngine, ChartTui},
     data::data_view::DataView,
     data::datatable_loaders::{load_csv_to_datatable, load_json_to_datatable},
-    data::query_engine::QueryEngine,
+    execution::{ExecutionContext, StatementExecutor},
+    sql::recursive_parser::Parser,
 };
 use std::path::Path;
 
@@ -94,9 +95,13 @@ fn main() -> Result<()> {
 
     // Execute the SQL query to get filtered data
     println!("Executing query: {query}");
-    let query_engine = QueryEngine::new();
-    let filtered_view =
-        query_engine.execute(std::sync::Arc::new(data_view.source().clone()), query)?;
+    let statement = Parser::new(query)
+        .parse()
+        .map_err(|e| anyhow::anyhow!("Parse error: {e}"))?;
+    let mut context = ExecutionContext::new(data_view.source_arc());
+    let filtered_view = StatementExecutor::new()
+        .execute(statement, &mut context)?
+        .dataview;
     println!(
         "Query result: {} rows, {} columns",
         filtered_view.row_count(),
