@@ -1,8 +1,8 @@
 use crate::config::config::BehaviorConfig;
 use crate::data::data_view::DataView;
-use crate::data::query_engine::QueryEngine;
 use crate::data::temp_table_registry::TempTableRegistry;
 use crate::debug_trace::{DebugContext, DebugLevel, QueryTrace, ScopedTimer};
+use crate::execution::{ExecutionConfig, ExecutionContext, StatementExecutor};
 use crate::execution_plan::ExecutionPlan;
 use anyhow::Result;
 use std::sync::Arc;
@@ -42,8 +42,6 @@ pub struct QueryStats {
 pub struct QueryExecutionService {
     case_insensitive: bool,
     auto_hide_empty: bool,
-    date_notation: String,
-    behavior_config: Option<BehaviorConfig>,
 }
 
 impl QueryExecutionService {
@@ -52,8 +50,6 @@ impl QueryExecutionService {
         Self {
             case_insensitive,
             auto_hide_empty,
-            date_notation: "us".to_string(),
-            behavior_config: None,
         }
     }
 
@@ -61,12 +57,9 @@ impl QueryExecutionService {
     pub fn with_behavior_config(behavior_config: BehaviorConfig) -> Self {
         let case_insensitive = behavior_config.case_insensitive_default;
         let auto_hide_empty = behavior_config.hide_empty_columns;
-        let date_notation = behavior_config.default_date_notation.clone();
         Self {
             case_insensitive,
             auto_hide_empty,
-            date_notation,
-            behavior_config: Some(behavior_config),
         }
     }
 
@@ -74,13 +67,11 @@ impl QueryExecutionService {
     pub fn with_date_notation(
         case_insensitive: bool,
         auto_hide_empty: bool,
-        date_notation: String,
+        _date_notation: String, // Kept for compatibility; date parsing reads the global notation
     ) -> Self {
         Self {
             case_insensitive,
             auto_hide_empty,
-            date_notation,
-            behavior_config: None,
         }
     }
 
@@ -147,7 +138,6 @@ impl QueryExecutionService {
             QueryTrace::new(DebugContext::new(DebugLevel::Off))
         };
         // Check if query is using DUAL table or has no FROM clause
-        use crate::query_plan::{CTEHoister, ExpressionLifter};
         use crate::sql::recursive_parser::Parser;
 
         let parse_timer = ScopedTimer::new();
@@ -159,7 +149,7 @@ impl QueryExecutionService {
         } else {
             Parser::new(query)
         };
-        let mut statement = parser
+        let statement = parser
             .parse()
             .map_err(|e| anyhow::anyhow!("Parse error: {}", e))?;
 
@@ -172,50 +162,6 @@ impl QueryExecutionService {
                 statement.from_table
             ),
             parse_timer.elapsed_us(),
-        );
-
-        // Apply expression lifting for column alias dependencies
-        let lift_timer = ScopedTimer::new();
-        trace.log("OPTIMIZER", "LIFT_START", "Starting expression lifting");
-
-        let mut expr_lifter = ExpressionLifter::new();
-        let lifted = expr_lifter.lift_expressions(&mut statement);
-        if !lifted.is_empty() {
-            info!(
-                "Applied expression lifting - {} CTEs generated",
-                lifted.len()
-            );
-            trace.log_timed(
-                "OPTIMIZER",
-                "LIFT_COMPLETE",
-                format!("Generated {} lifted CTEs", lifted.len()),
-                lift_timer.elapsed_us(),
-            );
-        } else {
-            trace.log_timed(
-                "OPTIMIZER",
-                "LIFT_COMPLETE",
-                "No expressions needed lifting",
-                lift_timer.elapsed_us(),
-            );
-        }
-
-        // Apply CTE hoisting to handle nested CTEs
-        let hoist_timer = ScopedTimer::new();
-        trace.log("OPTIMIZER", "HOIST_START", "Starting CTE hoisting");
-
-        let original_cte_count = statement.ctes.len();
-        statement = CTEHoister::hoist_ctes(statement);
-
-        trace.log_timed(
-            "OPTIMIZER",
-            "HOIST_COMPLETE",
-            format!(
-                "CTEs after hoisting: {} (was {})",
-                statement.ctes.len(),
-                original_cte_count
-            ),
-            hoist_timer.elapsed_us(),
         );
 
         let uses_dual = statement
@@ -272,19 +218,16 @@ impl QueryExecutionService {
                 table_arc.column_count()
             ),
         );
-        let engine = if let Some(ref config) = self.behavior_config {
-            QueryEngine::with_behavior_config(config.clone())
-        } else {
-            QueryEngine::with_case_insensitive_and_date_notation(
-                self.case_insensitive,
-                self.date_notation.clone(),
-            )
-        };
-        let mut new_dataview = if temp_tables.is_some() {
-            engine.execute_with_temp_tables(table_arc, query, temp_tables)?
-        } else {
-            engine.execute(table_arc, query)?
-        };
+        // The command line's path, so that both give the same answer
+        let executor = StatementExecutor::with_config(
+            ExecutionConfig::new().with_case_insensitive(self.case_insensitive),
+        );
+        let mut context = ExecutionContext::new(table_arc);
+        if let Some(temp_tables) = temp_tables {
+            context.temp_tables = temp_tables.clone();
+        }
+        let executed = executor.execute(statement, &mut context)?;
+        let mut new_dataview = executed.dataview;
         let query_engine_time = query_start.elapsed();
 
         trace.log_timed(
@@ -325,7 +268,7 @@ impl QueryExecutionService {
             stats,
             hidden_columns,
             query: query.to_string(),
-            execution_plan: None,
+            execution_plan: Some(executed.plan),
             debug_trace: debug_output,
         })
     }
@@ -339,9 +282,8 @@ impl QueryExecutionService {
         self.auto_hide_empty = auto_hide;
     }
 
-    pub fn set_date_notation(&mut self, date_notation: String) {
-        self.date_notation = date_notation;
-    }
+    /// Kept for compatibility; date parsing reads the global notation
+    pub fn set_date_notation(&mut self, _date_notation: String) {}
 }
 
 impl QueryExecutionResult {

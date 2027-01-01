@@ -273,12 +273,27 @@ sql = "SELECT id, score FROM null_edges ORDER BY score NULLS FIRST, id LIMIT 3"
 # all NULL-scored, so a dropped clause returns a visibly different set rather
 # than a subtly different order.
 
-# OFFSET without LIMIT is ignored (P79).
+# --- OFFSET without LIMIT (P79) ---
+
 [[case]]
 id = "offset_without_limit"
 data = "null_edges.csv"
 sql = "SELECT id FROM null_edges ORDER BY id OFFSET 3"
-expect = "DIFFER"
+
+[[case]]
+id = "offset_without_limit_past_the_end"
+data = "null_edges.csv"
+sql = "SELECT id FROM null_edges ORDER BY id OFFSET 100"
+
+[[case]]
+id = "offset_without_limit_in_cte"
+data = "null_edges.csv"
+sql = "WITH c AS (SELECT id FROM null_edges ORDER BY id OFFSET 10) SELECT COUNT(*) AS n FROM c"
+
+[[case]]
+id = "offset_without_limit_after_union"
+data = "null_edges.csv"
+sql = "SELECT id FROM null_edges UNION ALL SELECT 99 ORDER BY id OFFSET 11"
 
 # --- DISTINCT sorted by a column it does not select (P85) ---
 

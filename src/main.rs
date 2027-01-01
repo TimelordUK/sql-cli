@@ -1121,9 +1121,8 @@ fn handle_get_columns_at(script: &str, data_file: &str, target_line: usize) -> i
 
     // Load the data source if provided
     use sql_cli::data::datatable_loaders::load_csv_to_datatable_with_opts;
-    use sql_cli::data::query_engine::QueryEngine;
     use sql_cli::data::stream_loader::{resolve_delimiter, CsvReadOptions};
-    use sql_cli::data::temp_table_registry::TempTableRegistry;
+    use sql_cli::execution::{ExecutionContext, StatementExecutor};
     use std::sync::Arc;
 
     let data_table = if !data_file.is_empty() {
@@ -1145,9 +1144,8 @@ fn handle_get_columns_at(script: &str, data_file: &str, target_line: usize) -> i
         DataTable::dual()
     };
 
-    let table_arc = Arc::new(data_table);
-    let engine = QueryEngine::new();
-    let mut temp_tables = TempTableRegistry::new();
+    let executor = StatementExecutor::new();
+    let mut context = ExecutionContext::new(Arc::new(data_table));
 
     // Execute all dependent statements to materialize temp tables
     for stmt_num in &plan.statements_to_execute {
@@ -1161,25 +1159,10 @@ fn handle_get_columns_at(script: &str, data_file: &str, target_line: usize) -> i
             io::Error::other(format!("Failed to parse statement #{}: {}", stmt_num, e))
         })?;
 
-        let into_table_name = parsed_stmt.into_table.as_ref().map(|it| it.name.clone());
-
-        match engine.execute_statement_with_temp_tables(
-            table_arc.clone(),
-            parsed_stmt,
-            Some(&temp_tables),
-        ) {
-            Ok(result) => {
-                if let Some(temp_name) = into_table_name {
-                    let temp_table = engine.materialize_view(result).map_err(|e| {
-                        io::Error::other(format!("Failed to materialize temp table: {}", e))
-                    })?;
-                    temp_tables.insert(temp_name.clone(), Arc::new(temp_table));
-                }
-            }
-            Err(e) => {
-                eprintln!("Error executing statement #{}: {}", stmt_num, e);
-                std::process::exit(1);
-            }
+        // Stores the result when the statement has an INTO
+        if let Err(e) = executor.execute(parsed_stmt, &mut context) {
+            eprintln!("Error executing statement #{}: {}", stmt_num, e);
+            std::process::exit(1);
         }
     }
 
@@ -1196,17 +1179,15 @@ fn handle_get_columns_at(script: &str, data_file: &str, target_line: usize) -> i
     limited_ast.limit = Some(0);
 
     // Execute to get schema
-    let result = engine
-        .execute_statement_with_temp_tables(table_arc.clone(), limited_ast, Some(&temp_tables))
-        .map_err(|e| {
-            io::Error::other(format!(
-                "Failed to execute target statement for schema: {}",
-                e
-            ))
-        })?;
+    let result = executor.execute(limited_ast, &mut context).map_err(|e| {
+        io::Error::other(format!(
+            "Failed to execute target statement for schema: {}",
+            e
+        ))
+    })?;
 
     // Get column names from the result
-    let columns = result.column_names();
+    let columns = result.dataview.column_names();
 
     // Output columns as CSV (one line, comma-separated)
     println!("{}", columns.join(","));

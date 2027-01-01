@@ -44,6 +44,12 @@ A misspelt `GROUP BY` key put every row in one NULL group, and a misspelt
 column inside a grouped aggregate gave NULLs. A key expression that fails on a
 row, such as a bad `CAST`, is now an error too.
 
+#### **The TUI gives the same answers as the command line**
+In the TUI, `HAVING COUNT(*) > 2` returned no rows and `QUALIFY` was ignored,
+both without an error. `ILIKE`, and `ORDER BY` an expression or an unselected
+column, failed. The chart tool had the same faults. All of them now run queries
+the way the command line does.
+
 #### **An unknown table name is an error**
 Any unrecognised name after `FROM` used to read the loaded file. It is now
 `Unknown table 'x'. Available: ...`. The loaded file answers to its own name,
@@ -78,6 +84,8 @@ Those are kept now, and the result is parsed again and compared before it is
 returned. The Neovim plugin leaves the buffer alone when formatting fails.
 
 ### 🐛 Bug Fixes
+- `OFFSET` without `LIMIT` was ignored.
+- A subquery inside a CTE failed on the command line.
 - `UPPER(b.name) IN (...)` in a join tested the wrong table, and
   `SELECT * ... WHERE UPPER(name) IN (...)` added an internal column. The switch
   `--no-in-lifter` is gone with the rewriter behind both.

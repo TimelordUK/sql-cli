@@ -683,7 +683,10 @@ impl QueryEngine {
         }
     }
 
-    /// Execute a SQL query on a `DataTable` and return a `DataView` (for backward compatibility)
+    /// Execute a SQL query on a `DataTable` and return a `DataView`.
+    ///
+    /// The bare engine: no rewriters run, so HAVING with an aggregate and QUALIFY do
+    /// not work. Anything a user types goes through `StatementExecutor` (P80).
     pub fn execute(&self, table: Arc<DataTable>, sql: &str) -> Result<DataView> {
         let (view, _plan) = self.execute_with_plan(table, sql)?;
         Ok(view)
@@ -716,194 +719,20 @@ impl QueryEngine {
         statement: SelectStatement,
         temp_tables: Option<&TempTableRegistry>,
     ) -> Result<DataView> {
-        reject_correlated(&statement)?;
-
-        // First process CTEs to build context
-        let mut cte_context = HashMap::new();
-
-        // Add temp tables to CTE context if provided
-        if let Some(temp_registry) = temp_tables {
-            for table_name in temp_registry.list_tables() {
-                if let Some(temp_table) = temp_registry.get(&table_name) {
-                    debug!("Adding temp table {} to CTE context", table_name);
-                    let view = DataView::new(temp_table);
-                    cte_context.insert(table_name, Arc::new(view));
-                }
-            }
-        }
-
-        for cte in &statement.ctes {
-            debug!("QueryEngine: Pre-processing CTE '{}'...", cte.name);
-            // Execute the CTE based on its type
-            let cte_result = match &cte.cte_type {
-                CTEType::Standard(query) => {
-                    // Execute the CTE query (it might reference earlier CTEs)
-                    let view = self.build_view_with_context(
-                        table.clone(),
-                        query.clone(),
-                        &mut cte_context,
-                    )?;
-
-                    // Materialize the view and enrich columns with qualified names
-                    let mut materialized = self.materialize_view(view)?;
-
-                    // Enrich columns with qualified names for proper scoping
-                    for column in materialized.columns_mut() {
-                        column.qualified_name = Some(format!("{}.{}", cte.name, column.name));
-                        column.source_table = Some(cte.name.clone());
-                    }
-
-                    DataView::new(Arc::new(materialized))
-                }
-                CTEType::Web(web_spec) => {
-                    // Fetch data from URL
-                    use crate::web::http_fetcher::WebDataFetcher;
-
-                    let fetcher = WebDataFetcher::new()?;
-                    // Pass None for query context (no full SQL available in these contexts)
-                    let mut data_table = fetcher.fetch(web_spec, &cte.name, None)?;
-
-                    // Enrich columns with qualified names for proper scoping
-                    for column in data_table.columns_mut() {
-                        column.qualified_name = Some(format!("{}.{}", cte.name, column.name));
-                        column.source_table = Some(cte.name.clone());
-                    }
-
-                    // Convert DataTable to DataView
-                    DataView::new(Arc::new(data_table))
-                }
-                CTEType::File(file_spec) => {
-                    let mut data_table =
-                        crate::data::file_walker::walk_filesystem(file_spec, &cte.name)?;
-
-                    for column in data_table.columns_mut() {
-                        column.qualified_name = Some(format!("{}.{}", cte.name, column.name));
-                        column.source_table = Some(cte.name.clone());
-                    }
-
-                    DataView::new(Arc::new(data_table))
-                }
-            };
-            // Store the result in the context for later use
-            cte_context.insert(cte.name.clone(), Arc::new(cte_result));
-            debug!(
-                "QueryEngine: CTE '{}' pre-processed, stored in context",
-                cte.name
-            );
-        }
-
-        // Now process subqueries with CTE context available
-        let mut subquery_executor =
-            SubqueryExecutor::with_cte_context(self.clone(), table.clone(), cte_context.clone());
-        let processed_statement = subquery_executor.execute_subqueries(&statement)?;
-
-        // Build the view with the same CTE context
-        self.build_view_with_context(table, processed_statement, &mut cte_context)
+        let (view, _plan) = self.execute_statement_with_plan(table, statement, temp_tables)?;
+        Ok(view)
     }
 
-    /// Execute a statement with provided CTE context (for subqueries)
-    pub fn execute_statement_with_cte_context(
+    /// Execute a parsed statement and return both the result and the execution plan
+    pub fn execute_statement_with_plan(
         &self,
         table: Arc<DataTable>,
         statement: SelectStatement,
-        cte_context: &HashMap<String, Arc<DataView>>,
-    ) -> Result<DataView> {
-        reject_correlated(&statement)?;
-
-        // Clone the context so we can add any CTEs from this statement
-        let mut local_context = cte_context.clone();
-
-        // Process any CTEs in this statement (they might be nested)
-        for cte in &statement.ctes {
-            debug!("QueryEngine: Processing nested CTE '{}'...", cte.name);
-            let cte_result = match &cte.cte_type {
-                CTEType::Standard(query) => {
-                    let view = self.build_view_with_context(
-                        table.clone(),
-                        query.clone(),
-                        &mut local_context,
-                    )?;
-
-                    // Materialize the view and enrich columns with qualified names
-                    let mut materialized = self.materialize_view(view)?;
-
-                    // Enrich columns with qualified names for proper scoping
-                    for column in materialized.columns_mut() {
-                        column.qualified_name = Some(format!("{}.{}", cte.name, column.name));
-                        column.source_table = Some(cte.name.clone());
-                    }
-
-                    DataView::new(Arc::new(materialized))
-                }
-                CTEType::Web(web_spec) => {
-                    // Fetch data from URL
-                    use crate::web::http_fetcher::WebDataFetcher;
-
-                    let fetcher = WebDataFetcher::new()?;
-                    // Pass None for query context (no full SQL available in these contexts)
-                    let mut data_table = fetcher.fetch(web_spec, &cte.name, None)?;
-
-                    // Enrich columns with qualified names for proper scoping
-                    for column in data_table.columns_mut() {
-                        column.qualified_name = Some(format!("{}.{}", cte.name, column.name));
-                        column.source_table = Some(cte.name.clone());
-                    }
-
-                    // Convert DataTable to DataView
-                    DataView::new(Arc::new(data_table))
-                }
-                CTEType::File(file_spec) => {
-                    let mut data_table =
-                        crate::data::file_walker::walk_filesystem(file_spec, &cte.name)?;
-
-                    for column in data_table.columns_mut() {
-                        column.qualified_name = Some(format!("{}.{}", cte.name, column.name));
-                        column.source_table = Some(cte.name.clone());
-                    }
-
-                    DataView::new(Arc::new(data_table))
-                }
-            };
-            local_context.insert(cte.name.clone(), Arc::new(cte_result));
-        }
-
-        // Process subqueries with the complete context
-        let mut subquery_executor =
-            SubqueryExecutor::with_cte_context(self.clone(), table.clone(), local_context.clone());
-        let processed_statement = subquery_executor.execute_subqueries(&statement)?;
-
-        // Build the view
-        self.build_view_with_context(table, processed_statement, &mut local_context)
-    }
-
-    /// Execute a query and return both the result and the execution plan
-    pub fn execute_with_plan(
-        &self,
-        table: Arc<DataTable>,
-        sql: &str,
-    ) -> Result<(DataView, ExecutionPlan)> {
-        self.execute_with_plan_and_temp_tables(table, sql, None)
-    }
-
-    /// Execute a query with temp tables and return both the result and the execution plan
-    pub fn execute_with_plan_and_temp_tables(
-        &self,
-        table: Arc<DataTable>,
-        sql: &str,
         temp_tables: Option<&TempTableRegistry>,
     ) -> Result<(DataView, ExecutionPlan)> {
-        let mut plan_builder = ExecutionPlanBuilder::new();
         let start_time = Instant::now();
-
-        // Parse the SQL query
+        let mut plan_builder = ExecutionPlanBuilder::new();
         plan_builder.begin_step(StepType::Parse, "Parse SQL query".to_string());
-        plan_builder.add_detail(format!("Query: {}", sql));
-        let mut parser = Parser::new(sql);
-        let statement = parser
-            .parse()
-            .map_err(|e| anyhow::anyhow!("Parse error: {}", e))?;
-        reject_correlated(&statement)?;
-        plan_builder.add_detail(format!("Parsed successfully"));
         if let Some(ref from_source) = statement.from_source {
             match from_source {
                 TableSource::Table(name) => {
@@ -922,19 +751,51 @@ impl QueryEngine {
         }
         plan_builder.end_step();
 
-        // First process CTEs to build context
-        let mut cte_context = HashMap::new();
-
-        // Add temp tables to CTE context if provided
-        if let Some(temp_registry) = temp_tables {
-            for table_name in temp_registry.list_tables() {
-                if let Some(temp_table) = temp_registry.get(&table_name) {
-                    debug!("Adding temp table {} to CTE context", table_name);
-                    let view = DataView::new(temp_table);
-                    cte_context.insert(table_name, Arc::new(view));
+        // Temp tables are found the same way as CTEs
+        let mut context = HashMap::new();
+        if let Some(registry) = temp_tables {
+            for name in registry.list_tables() {
+                if let Some(temp_table) = registry.get(&name) {
+                    context.insert(name, Arc::new(DataView::new(temp_table)));
                 }
             }
         }
+
+        let result = self.run_statement(table, statement, context, &mut plan_builder)?;
+        info!(
+            "Query execution complete: total={:?}, rows={}",
+            start_time.elapsed(),
+            result.row_count()
+        );
+        Ok((result, plan_builder.build()))
+    }
+
+    /// Execute a statement with provided CTE context (for subqueries)
+    pub fn execute_statement_with_cte_context(
+        &self,
+        table: Arc<DataTable>,
+        statement: SelectStatement,
+        cte_context: &HashMap<String, Arc<DataView>>,
+    ) -> Result<DataView> {
+        self.run_statement(
+            table,
+            statement,
+            cte_context.clone(),
+            &mut ExecutionPlanBuilder::new(),
+        )
+    }
+
+    /// Run a statement: its CTEs in order, then its subqueries, then the rest.
+    /// Every way into the engine ends here. `cte_context` holds the tables that
+    /// are already known by name.
+    fn run_statement(
+        &self,
+        table: Arc<DataTable>,
+        statement: SelectStatement,
+        mut cte_context: HashMap<String, Arc<DataView>>,
+        plan_builder: &mut ExecutionPlanBuilder,
+    ) -> Result<DataView> {
+        reject_correlated(&statement)?;
 
         if !statement.ctes.is_empty() {
             plan_builder.begin_step(
@@ -1103,22 +964,34 @@ impl QueryEngine {
         }
 
         plan_builder.end_step();
-        let result = self.build_view_with_context_and_plan(
+        self.build_view_with_context_and_plan(
             table,
             processed_statement,
             &mut cte_context,
-            &mut plan_builder,
-        )?;
+            plan_builder,
+        )
+    }
 
-        let total_duration = start_time.elapsed();
-        info!(
-            "Query execution complete: total={:?}, rows={}",
-            total_duration,
-            result.row_count()
-        );
+    /// Execute a query and return both the result and the execution plan
+    pub fn execute_with_plan(
+        &self,
+        table: Arc<DataTable>,
+        sql: &str,
+    ) -> Result<(DataView, ExecutionPlan)> {
+        self.execute_with_plan_and_temp_tables(table, sql, None)
+    }
 
-        let plan = plan_builder.build();
-        Ok((result, plan))
+    /// Execute a query with temp tables and return both the result and the execution plan
+    pub fn execute_with_plan_and_temp_tables(
+        &self,
+        table: Arc<DataTable>,
+        sql: &str,
+        temp_tables: Option<&TempTableRegistry>,
+    ) -> Result<(DataView, ExecutionPlan)> {
+        let statement = Parser::new(sql)
+            .parse()
+            .map_err(|e| anyhow::anyhow!("Parse error: {}", e))?;
+        self.execute_statement_with_plan(table, statement, temp_tables)
     }
 
     /// Build a `DataView` from a parsed SQL statement
@@ -2031,14 +1904,17 @@ impl QueryEngine {
         Self::hide_columns_with_prefix(&mut view, HIDDEN_ORDERBY_PREFIX);
 
         // Apply LIMIT/OFFSET
-        if let Some(limit) = limit {
+        if limit.is_some() || offset.is_some() {
             let offset = offset.unwrap_or(0);
-            plan.begin_step(StepType::Limit, format!("LIMIT {}", limit));
+            plan.begin_step(
+                StepType::Limit,
+                limit.map_or("OFFSET".to_string(), |limit| format!("LIMIT {}", limit)),
+            );
             plan.set_rows_in(view.row_count());
             if offset > 0 {
                 plan.add_detail(format!("OFFSET: {}", offset));
             }
-            view = view.with_limit(limit, offset);
+            view = view.with_limit(limit.unwrap_or(usize::MAX), offset);
             plan.set_rows_out(view.row_count());
             plan.add_detail(format!("Output: {} rows", view.row_count()));
             plan.end_step();

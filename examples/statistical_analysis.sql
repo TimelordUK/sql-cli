@@ -107,14 +107,8 @@ ORDER BY occurrences DESC
 LIMIT 1;
 GO
 
--- [SKIP]
 -- Statistical summary for outlier detection
 -- Values more than 2 standard deviations from mean might be outliers
--- SKIPPED: a scalar subquery inside a CTE body's SELECT list is never evaluated
--- -- "Unsupported expression type for arithmetic evaluation: ScalarSubquery".
--- Parity issue P38 (see docs/SQL_PARITY.md). The same expression works at the
--- top level; it is the CTE SELECT-list path that lacks the ScalarSubquery arm.
--- Drop the [SKIP] when P38 is fixed.
 WITH sales_with_zscore AS (
     SELECT
         product,

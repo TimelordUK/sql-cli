@@ -65,8 +65,8 @@ session apiece to fix properly, so **discovery is paused and the effort moves to
 picking them off**. Widen the corpus again when the open list is short, or
 opportunistically when a fix needs a case that doesn't exist yet.
 
-Corpus coverage today: tiers 01–10 and 12, **373 cases** (304 AGREE / 12 DIFFER /
-35 GAP / 1 OURS_ONLY / 21 BOTH_ERR as of 2027-01-01, after [P81](#p81) and the R15 cases, [P78](#p78), [P70](#p70), [P76](#p76), [P77](#p77), [P3](#p3) step 3, [P71](#p71) and [P72](#p72); before that `EXISTS` ([P3](#p3) step 2) and [P69](#p69); before that [P60](#p60),
+Corpus coverage today: tiers 01–10 and 12, **376 cases** (310 AGREE / 11 DIFFER /
+33 GAP / 1 OURS_ONLY / 21 BOTH_ERR as of 2027-01-01, after [P80](#p80), [P79](#p79), [P81](#p81) and the R15 cases, [P78](#p78), [P70](#p70), [P76](#p76), [P77](#p77), [P3](#p3) step 3, [P71](#p71) and [P72](#p72); before that `EXISTS` ([P3](#p3) step 2) and [P69](#p69); before that [P60](#p60),
 [P66](#p66), [P14](#p14), [P22](#p22), [P23](#p23), [P32](#p32), [P47](#p47) and [P65](#p65); before that,
 2026-10-10, [P63](#p63) and
 [P64](#p64) fixed the single-equality hash join's RIGHT layout and its operand
@@ -104,19 +104,19 @@ Suggested fix order, by silent blast radius:
 | ~~beside R13~~ | ~~[P66](#p66) grouped output is not the SELECT list~~, ~~[P60](#p60) unknown `GROUP BY` column~~ | ✅ **Fixed 2026-12-25** — 222 → **229 AGREE**. One cause: the grouped table was built as keys plus aggregates and never matched to the SELECT list. Spun off [P67](#p67) |
 | then | [P20](#p20) `\|\|` with NULL | Decision already taken, but it is an operator in the value evaluator, so it is one fix now that R13 is done |
 | 9f | [P42](#p42) `MODE` is numeric-only | Companion to [R12](ENGINE_REFACTORING.md#r12), and cheap if taken with it: the shadowed implementation already handles non-numerics and preserves type, so the fix is largely to stop the live path throwing away what it knows. Also buys the corpus its clearest tie-break case |
-| 10 | [P25](#p25), [P26](#p26), [P15](#p15), [P38](#p38), [P67](#p67) | Hard errors — visible, so less urgent than any of the above |
+| 10 | [P25](#p25), [P26](#p26), [P15](#p15), [P67](#p67) | Hard errors — visible, so less urgent than any of the above |
 | ~~10~~ | ~~[P68](#p68) `__expr_1` in `SELECT *`~~ | ✅ **Fixed 2027-01-01**, with P81 |
 | ~~next~~ | ~~[P71](#p71) a method call ignores its table prefix~~ | ✅ **Fixed 2026-12-27**. Found [P72](#p72) |
 | ~~next~~ | ~~[P72](#p72) a SELECT alias beats a real column in WHERE and GROUP BY~~ | ✅ **Fixed 2026-12-27** |
-| first | [P80](#p80) the TUI runs none of the rewriters | Silent, and every TUI query is exposed. Proposed order for this group: [R15](ENGINE_REFACTORING.md#r15) |
+| ~~first~~ | ~~[P80](#p80) the TUI runs none of the rewriters~~ | ✅ **Fixed 2027-01-01**. Order for the rest of this group: [R15](ENGINE_REFACTORING.md#r15) |
 | ~~next~~ | ~~[P81](#p81) a computed `IN` reads the wrong table in a join~~ | ✅ **Fixed 2027-01-01**, by deleting a rewriter |
 | next | [P82](#p82) HAVING confuses `COUNT(x)` with `COUNT(DISTINCT x)` | Silent; same fix as [P74](#p74) |
 | next | [P83](#p83) QUALIFY is ignored in nested queries | Silent |
 | with P73 | [P84](#p84) a reused CTE name means the outer one | Silent, but rare |
 | then | [P85](#p85) DISTINCT with an unselected ORDER BY | Silent |
-| next | [P79](#p79) OFFSET without LIMIT is ignored | Silent, and a small fix |
+| ~~next~~ | ~~[P79](#p79) OFFSET without LIMIT is ignored~~ | ✅ **Fixed 2027-01-01** |
 | next | [P74](#p74) an aggregate in HAVING is wrong inside a subquery | Silent, in a common shape: `IN (SELECT k … GROUP BY k HAVING COUNT(*) > 1)` finds nothing |
-| next | [P73](#p73) no subquery works inside a CTE, derived table or UNION arm | An error, but a wide gap, and [P3](#p3) step 4 wants it closed first |
+| next | [P73](#p73) no subquery works inside a derived table or UNION arm | An error, but a wide gap, and [P3](#p3) step 4 wants it closed first |
 | ~~decide~~ | ~~[P70](#p70) unknown table reads the loaded file~~ | ✅ **Fixed 2026-12-27**, with [P76](#p76) and [P77](#p77) |
 | ~~next~~ | ~~[P78](#p78) ORDER BY / LIMIT after a UNION go to the last arm~~ | ✅ **Fixed 2026-12-27**. Found [P79](#p79) |
 | 10b | [P39](#p39) `x/0` errors, voiding the whole statement | Hard error like row 10, but the only one whose blast radius is the *query* rather than the cell. Settle the four inconsistent call sites as one decision; it currently has no live probe (see the entry) |
@@ -1651,8 +1651,9 @@ out of date.
   angle.
 
 ### P38 — A scalar subquery in a CTE's `SELECT` list is never evaluated
-- **Status:** 🔴 OPEN
-- **Corpus:** `06_ctes_setops.toml :: scalar_subquery_in_cte_select_list` (GAP).
+- **Status:** ✅ FIXED 2027-01-01, by [P80](#p80): the engine now runs a CTE's
+  subqueries on every path, not only the TUI's
+- **Corpus:** `06_ctes_setops.toml :: scalar_subquery_in_cte_select_list` (AGREE).
   Controls: `scalar_subquery_in_select_arithmetic`,
   `plain_arithmetic_in_cte_select_list` (both AGREE).
 - **Observed:** `WITH z AS (SELECT region, amount - (SELECT AVG(amount) FROM
@@ -1677,8 +1678,7 @@ out of date.
   arithmetic is not the trigger.
 - **Found:** 2026-09-02, in `examples/statistical_analysis.sql` — a z-score
   block computing `(x - (SELECT AVG(x))) / (SELECT STDDEV(x))` inside a CTE.
-  The statement is restored in that file marked `-- [SKIP]`; drop the directive
-  when this is fixed and it becomes the end-to-end check.
+  It runs there again, as the end-to-end check.
 - **Decision:** **Fix.** Two SELECT-list evaluation paths that disagree on which
   expression types they support is a shape problem, not just a missing arm —
   when picking this up, check against [`ENGINE_REFACTORING.md`](ENGINE_REFACTORING.md)
@@ -3040,7 +3040,8 @@ out of date.
 - **Found:** 2026-12-27, checking P71 for side effects.
 
 ### P73 — No subquery works inside a CTE, derived table or UNION arm
-- **Status:** 🔴 OPEN — an error, not a wrong answer
+- **Status:** 🔴 OPEN for derived tables and UNION arms — an error, not a wrong
+  answer. ✅ Subqueries in a top-level CTE work since [P80](#p80) (2027-01-01).
 - **Corpus:** `05_subqueries.toml :: subquery_inside_*`
 - **Observed:** `WITH c AS (SELECT id FROM t WHERE x > (SELECT AVG(x) FROM t)) …`
   fails with "Unsupported expression type for arithmetic evaluation". The same
@@ -3117,17 +3118,17 @@ out of date.
 - **Found:** 2026-12-27, fixing [P77](#p77).
 
 ### P79 — OFFSET without LIMIT is ignored
-- **Status:** 🔴 OPEN — **silent**
-- **Corpus:** `08_ordering.toml :: offset_without_limit` (DIFFER)
-- **Observed:** `SELECT id FROM t ORDER BY id OFFSET 3` returns every row.
-- **Cause:** `apply_order_and_limit` in `query_engine.rs` reads OFFSET only when
-  there is a LIMIT.
+- **Status:** ✅ FIXED 2027-01-01
+- **Corpus:** `08_ordering.toml :: offset_without_limit` , `offset_without_limit_*`
+- **Observed:** `SELECT id FROM t ORDER BY id OFFSET 3` returned every row.
+- **Cause:** `apply_order_and_limit` in `query_engine.rs` read OFFSET only when
+  there was a LIMIT.
 - **Found:** 2026-12-27, fixing [P78](#p78).
 
 ### P80 — The TUI runs none of the query rewriters
-- **Status:** 🔴 OPEN — **silent, and every TUI query is exposed**
-- **Corpus:** none: the harness drives the command line. Needs a test that runs
-  the same queries through both.
+- **Status:** ✅ FIXED 2027-01-01 — was silent, in every version to v1.88.0
+- **Test:** `tests/test_tui_matches_cli.rs` runs every corpus query through both,
+  so what the harness proves for the command line now holds for the TUI.
 - **Observed** on `null_edges`, TUI service against command line:
 
   | Query | Command line | TUI |
@@ -3138,11 +3139,17 @@ out of date.
   | `ORDER BY` an expression, or a column not selected | works | error |
   | `ILIKE` | works | error |
 
-- **Cause:** `QueryExecutionService::execute` parses the query and runs two of
-  the rewriters, then passes the original *text* to the engine, which parses it
-  again. The rewritten statement is dropped.
-- **Fix idea:** run `StatementExecutor`, as the command line does, so there is
-  one path.
+- **Cause:** `QueryExecutionService::execute` parsed the query and ran two of
+  the rewriters, then passed the original *text* to the engine, which parsed it
+  again. The rewritten statement was dropped.
+- **Fix:** everything a user types goes through `StatementExecutor`: the command
+  line, the TUI, the chart tool, and the column lookup behind
+  `--get-columns-at`. The last two had the same fault.
+- **Also merged:** the engine had three copies of "run the CTEs, then the
+  subqueries, then the query". Only the TUI's ran subqueries inside a CTE
+  ([P73](#p73)). There is now one, `run_statement`, which does. `--execution-plan`
+  shows the plan of the query that ran, instead of running the text a second time
+  without the rewriters.
 - **Found:** 2027-01-01, by the [R15](ENGINE_REFACTORING.md#r15) review.
 
 ### P81 — A computed `IN` reads the wrong table in a join

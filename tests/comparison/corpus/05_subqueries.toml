@@ -188,7 +188,6 @@ sql = "SELECT a.id, SUM(b.id) AS running FROM null_edges a JOIN null_edges b ON 
 id = "subquery_inside_cte"
 data = "null_edges.csv"
 sql = "WITH c AS (SELECT id FROM null_edges WHERE score > (SELECT AVG(score) FROM null_edges)) SELECT * FROM c ORDER BY id"
-expect = "GAP"
 
 [[case]]
 id = "subquery_inside_derived_table"

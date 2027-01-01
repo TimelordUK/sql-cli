@@ -1027,11 +1027,11 @@ feature work**, and so we can tell the difference between "this is awkward" and
 | `OrderByAliasTransformer` | 25 | [P85](SQL_PARITY.md#p85) | Keep for now. Replace when ORDER BY can evaluate expressions, with [R11](#r11) |
 | ILIKE, PIVOT and INTO | not measured: no switch | none seen | Keep. They translate syntax |
 
-- **Two paths:** the TUI runs none of these ([P80](SQL_PARITY.md#p80)). That comes
-  first, so that each removal after it is tested once for both.
+- **Two paths, now one:** the TUI ran none of these until 2027-01-01
+  ([P80](SQL_PARITY.md#p80)). Each removal from here is tested once for both.
 - **Precedent:** `WhereAliasExpander` and `GroupByAliasExpander` went this way in
   [P72](SQL_PARITY.md#p72).
-- **Proposed order, one PR each:** P80; native HAVING (P74, P82); native QUALIFY
+- **Agreed order, one PR each:** ✅ P80; native HAVING (P74, P82); native QUALIFY
   (P83); then P73 with P84 and `CTEHoister`.
 
 ---

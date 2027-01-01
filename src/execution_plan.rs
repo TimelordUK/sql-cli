@@ -157,6 +157,7 @@ impl ExecutionPlanBuilder {
 }
 
 /// Complete execution plan
+#[derive(Debug, Clone)]
 pub struct ExecutionPlan {
     pub steps: Vec<ExecutionStep>,
     pub total_duration: Duration,

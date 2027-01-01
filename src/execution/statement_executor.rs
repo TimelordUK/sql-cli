@@ -10,6 +10,7 @@ use std::time::Instant;
 
 use crate::data::data_view::DataView;
 use crate::data::query_engine::QueryEngine;
+use crate::execution_plan::ExecutionPlan;
 use crate::query_plan::{create_pipeline_with_config, IntoClauseRemover};
 use crate::sql::parser::ast::SelectStatement;
 
@@ -27,6 +28,9 @@ pub struct ExecutionResult {
 
     /// The transformed AST (after preprocessing)
     pub transformed_ast: Option<SelectStatement>,
+
+    /// What the engine did, step by step
+    pub plan: ExecutionPlan,
 }
 
 /// Statistics about query execution
@@ -66,7 +70,8 @@ impl ExecutionStats {
 
 /// Core statement executor
 ///
-/// This is the unified execution engine used by both script mode and single query mode.
+/// This is the unified execution engine used by script mode, single query mode, the
+/// TUI and the chart tool.
 /// It ensures consistent behavior by:
 /// 1. Parsing SQL exactly once
 /// 2. Applying preprocessing pipeline exactly once (if needed)
@@ -124,7 +129,7 @@ impl StatementExecutor {
 
         // Step 3: Execute the transformed statement directly via QueryEngine
         let exec_start = Instant::now();
-        let result_view = self.execute_ast(transformed_stmt.clone(), context)?;
+        let (result_view, plan) = self.execute_ast(transformed_stmt.clone(), context)?;
         stats.execution_time_ms = exec_start.elapsed().as_secs_f64() * 1000.0;
 
         // Step 4: If this was a SELECT INTO statement, store the result as a temp table
@@ -147,6 +152,7 @@ impl StatementExecutor {
             dataview: result_view,
             stats,
             transformed_ast: Some(transformed_stmt),
+            plan,
         })
     }
 
@@ -212,13 +218,17 @@ impl StatementExecutor {
     ///
     /// This is the core execution method - it takes a parsed/transformed AST
     /// and executes it directly without re-parsing.
-    fn execute_ast(&self, stmt: SelectStatement, context: &ExecutionContext) -> Result<DataView> {
+    fn execute_ast(
+        &self,
+        stmt: SelectStatement,
+        context: &ExecutionContext,
+    ) -> Result<(DataView, ExecutionPlan)> {
         // Create QueryEngine with case sensitivity setting
         let engine = QueryEngine::with_case_insensitive(self.config.case_insensitive);
 
         // The engine looks each table up by name: CTEs, temp tables, the loaded
         // file, DUAL.
-        engine.execute_statement_with_temp_tables(
+        engine.execute_statement_with_plan(
             context.source_table.clone(),
             stmt,
             Some(&context.temp_tables),

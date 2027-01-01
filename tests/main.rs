@@ -240,3 +240,6 @@ mod evaluator_matrix_tests;
 
 #[path = "formatter_roundtrip_tests.rs"]
 mod formatter_roundtrip_tests;
+
+#[path = "test_tui_matches_cli.rs"]
+mod test_tui_matches_cli;
