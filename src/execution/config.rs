@@ -87,7 +87,6 @@ impl ExecutionConfig {
     /// Disable all preprocessing transformers
     pub fn without_preprocessing(mut self) -> Self {
         self.transformer_config.enable_expression_lifter = false;
-        self.transformer_config.enable_having_expansion = false;
         self.transformer_config.enable_qualify_to_where = false;
         self.transformer_config.enable_cte_hoister = false;
         self
@@ -100,7 +99,6 @@ impl ExecutionConfig {
         case_insensitive: bool,
         auto_hide_empty: bool,
         no_expression_lifter: bool,
-        no_having_expansion: bool,
         no_order_by_expansion: bool,
         no_qualify_to_where: bool,
         no_cte_hoister: bool,
@@ -114,7 +112,6 @@ impl ExecutionConfig {
             transformer_config: TransformerConfig {
                 enable_pivot_expander: true, // Always enabled
                 enable_expression_lifter: !no_expression_lifter,
-                enable_having_expansion: !no_having_expansion,
                 enable_order_by_expansion: !no_order_by_expansion,
                 enable_qualify_to_where: !no_qualify_to_where,
                 enable_ilike_to_like: true, // Always enabled by default
@@ -142,7 +139,6 @@ mod tests {
 
         // All transformers enabled by default
         assert!(config.transformer_config.enable_expression_lifter);
-        assert!(config.transformer_config.enable_having_expansion);
         assert!(config.transformer_config.enable_qualify_to_where);
         assert!(config.transformer_config.enable_cte_hoister);
     }
@@ -166,7 +162,6 @@ mod tests {
         let config = ExecutionConfig::new().without_preprocessing();
 
         assert!(!config.transformer_config.enable_expression_lifter);
-        assert!(!config.transformer_config.enable_having_expansion);
         assert!(!config.transformer_config.enable_qualify_to_where);
         assert!(!config.transformer_config.enable_cte_hoister);
     }
@@ -179,7 +174,6 @@ mod tests {
             false, // case_insensitive
             false, // auto_hide_empty
             true,  // no_expression_lifter
-            true,  // no_having_expansion
             true,  // no_order_by_expansion
             true,  // no_qualify_to_where
             true,  // no_cte_hoister
@@ -190,7 +184,6 @@ mod tests {
         assert!(!config.show_sql_transformations);
         assert!(!config.case_insensitive);
         assert!(!config.transformer_config.enable_expression_lifter);
-        assert!(!config.transformer_config.enable_having_expansion);
         assert!(!config.transformer_config.enable_qualify_to_where);
         assert!(!config.transformer_config.enable_cte_hoister);
     }
@@ -203,7 +196,6 @@ mod tests {
             true,  // case_insensitive
             true,  // auto_hide_empty
             false, // no_expression_lifter
-            false, // no_having_expansion
             false, // no_order_by_expansion
             false, // no_qualify_to_where
             false, // no_cte_hoister
@@ -216,7 +208,6 @@ mod tests {
         assert!(config.auto_hide_empty);
         assert!(config.debug_trace);
         assert!(config.transformer_config.enable_expression_lifter);
-        assert!(config.transformer_config.enable_having_expansion);
         assert!(config.transformer_config.enable_qualify_to_where);
         assert!(config.transformer_config.enable_cte_hoister);
     }
@@ -226,7 +217,6 @@ mod tests {
         let custom_transformer = TransformerConfig {
             enable_pivot_expander: true,
             enable_expression_lifter: true,
-            enable_having_expansion: false,
             enable_order_by_expansion: true,
             enable_qualify_to_where: false,
             enable_ilike_to_like: true,
@@ -236,7 +226,6 @@ mod tests {
         let config = ExecutionConfig::new().with_transformer_config(custom_transformer.clone());
 
         assert!(config.transformer_config.enable_expression_lifter);
-        assert!(!config.transformer_config.enable_having_expansion);
         assert!(!config.transformer_config.enable_qualify_to_where);
         assert!(config.transformer_config.enable_cte_hoister);
     }

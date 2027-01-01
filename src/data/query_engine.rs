@@ -1759,9 +1759,14 @@ impl QueryEngine {
         let mut view = DataView::new(table.clone());
         view = view.with_rows(visible_rows);
 
-        // Handle GROUP BY if present
-        if let Some(group_by_exprs) = &statement.group_by {
-            if !group_by_exprs.is_empty() {
+        // Handle GROUP BY if present. HAVING without one tests the whole input as a
+        // single group.
+        let group_by = match (&statement.group_by, &statement.having) {
+            (None, Some(_)) => Some(Vec::new()),
+            (group_by, _) => group_by.clone(),
+        };
+        if let Some(group_by_exprs) = &group_by {
+            if !group_by_exprs.is_empty() || statement.having.is_some() {
                 debug!("QueryEngine: Processing GROUP BY: {:?}", group_by_exprs);
 
                 plan.begin_step(
@@ -1782,11 +1787,6 @@ impl QueryEngine {
                     statement.having.as_ref(),
                     plan,
                 )?;
-
-                // Hide any columns that were promoted from HAVING (synthetic aggregates)
-                // These have the __hidden_agg_ prefix and should not appear in output
-                use crate::query_plan::having_alias_transformer::HIDDEN_AGG_PREFIX;
-                Self::hide_columns_with_prefix(&mut view, HIDDEN_AGG_PREFIX);
 
                 plan.set_rows_out(view.row_count());
                 plan.add_detail(format!("Output: {} groups", view.row_count()));
@@ -1897,8 +1897,7 @@ impl QueryEngine {
         }
 
         // Strip columns promoted by OrderByAliasTransformer for ORDER BY visibility.
-        // Unlike the HIDDEN_AGG_PREFIX strip (which runs right after GROUP BY)
-        // this MUST run after ORDER BY — the whole point of the promotion is
+        // This MUST run after ORDER BY — the whole point of the promotion is
         // that the column has to survive projection long enough to be sorted on.
         use crate::query_plan::order_by_alias_transformer::HIDDEN_ORDERBY_PREFIX;
         Self::hide_columns_with_prefix(&mut view, HIDDEN_ORDERBY_PREFIX);
@@ -2888,25 +2887,23 @@ impl QueryEngine {
     /// `SELECT *` expansion and GROUP BY have all run, and `ORDER BY 2` means
     /// the same thing in every one of those shapes.
     ///
-    /// Columns promoted for ORDER BY visibility (and HAVING's hidden
-    /// aggregates) are appended *after* the real output, so they are excluded
+    /// Columns promoted for ORDER BY visibility are appended *after* the real output, so they are excluded
     /// from both the mapping and the range check - `ORDER BY 3` must not
     /// silently land on `__hidden_orderby_1`.
     ///
     /// Following DuckDB: out-of-range is an error, and a non-integer literal is
     /// an error too rather than a sort that quietly does nothing.
     fn resolve_order_by_ordinal(view: &DataView, literal: &str) -> Result<usize> {
-        use crate::query_plan::having_alias_transformer::HIDDEN_AGG_PREFIX;
         use crate::query_plan::order_by_alias_transformer::HIDDEN_ORDERBY_PREFIX;
 
         let output_columns: Vec<usize> = view
             .get_display_columns()
             .into_iter()
             .filter(|&idx| {
-                view.source().columns.get(idx).is_none_or(|c| {
-                    !c.name.starts_with(HIDDEN_ORDERBY_PREFIX)
-                        && !c.name.starts_with(HIDDEN_AGG_PREFIX)
-                })
+                view.source()
+                    .columns
+                    .get(idx)
+                    .is_none_or(|c| !c.name.starts_with(HIDDEN_ORDERBY_PREFIX))
             })
             .collect();
 

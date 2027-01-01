@@ -6,7 +6,6 @@ pub mod correlated_subquery_analyzer;
 pub mod cte_hoister;
 pub mod dependency_analyzer;
 pub mod expression_lifter;
-pub mod having_alias_transformer;
 pub mod ilike_to_like_transformer;
 pub mod into_clause_remover;
 pub mod order_by_alias_transformer;
@@ -25,7 +24,6 @@ pub use query_plan::{
 pub use cte_hoister::CTEHoister;
 pub use dependency_analyzer::{ScriptDependencyGraph, StatementNode};
 pub use expression_lifter::{ExpressionLifter, LiftableExpression};
-pub use having_alias_transformer::HavingAliasTransformer;
 pub use ilike_to_like_transformer::ILikeToLikeTransformer;
 pub use into_clause_remover::IntoClauseRemover;
 pub use order_by_alias_transformer::OrderByAliasTransformer;
@@ -46,7 +44,6 @@ pub use transformer_adapters::{CTEHoisterTransformer, ExpressionLifterTransforme
 pub struct TransformerConfig {
     pub enable_pivot_expander: bool,
     pub enable_expression_lifter: bool,
-    pub enable_having_expansion: bool,
     pub enable_order_by_expansion: bool,
     pub enable_qualify_to_where: bool,
     pub enable_ilike_to_like: bool,
@@ -66,7 +63,6 @@ impl TransformerConfig {
         Self {
             enable_pivot_expander: true,
             enable_expression_lifter: true,
-            enable_having_expansion: true,
             enable_order_by_expansion: true,
             enable_qualify_to_where: true,
             enable_ilike_to_like: true,
@@ -110,7 +106,6 @@ pub fn create_pipeline_with_config(
     // Order matters!
     // 1. PivotExpander must run FIRST to expand PIVOT into standard SQL
     // 2. ExpressionLifter must run before CTEHoister
-    // 3. HavingAliasTransformer runs after GROUP BY to ensure proper aggregate aliases
 
     // PIVOT expansion must happen first, before any other transformations
     if transformer_config.enable_pivot_expander {
@@ -133,10 +128,6 @@ pub fn create_pipeline_with_config(
         builder = builder.with_transformer(Box::new(ILikeToLikeTransformer::new()));
     }
 
-    if transformer_config.enable_having_expansion {
-        builder = builder.with_transformer(Box::new(HavingAliasTransformer::new()));
-    }
-
     if transformer_config.enable_order_by_expansion {
         builder = builder.with_transformer(Box::new(OrderByAliasTransformer::new()));
     }
@@ -152,11 +143,11 @@ pub fn create_pipeline_with_config(
 ///
 /// The transformers are applied in this order:
 /// 1. ExpressionLifter - Lifts column alias dependencies and window functions
-/// 2. HavingAliasTransformer - Adds aliases to aggregates and rewrites HAVING
-/// 3. CTEHoister - Hoists nested CTEs to top level
+/// 2. CTEHoister - Hoists nested CTEs to top level
 ///
 /// SELECT aliases in WHERE and GROUP BY are resolved later, by the engine, which
-/// knows the table's columns: see `data::select_aliases`.
+/// knows the table's columns: see `data::select_aliases`. So are aggregates in
+/// HAVING: see `data::group_by_expressions`.
 ///
 /// # Arguments
 /// * `verbose` - Whether to enable verbose logging
@@ -186,12 +177,10 @@ pub fn create_standard_pipeline(verbose: bool) -> PreprocessingPipeline {
     // 1. PivotExpander MUST run FIRST to expand PIVOT into standard SQL
     // 2. ExpressionLifter must run before CTEHoister
     // 3. ILikeToLikeTransformer runs early to convert ILIKE before other processing
-    // 4. HavingAliasTransformer and OrderByAliasTransformer run after GROUP BY
     builder = builder
         .with_transformer(Box::new(PivotExpander))
         .with_transformer(Box::new(ExpressionLifterTransformer::new()))
         .with_transformer(Box::new(ILikeToLikeTransformer::new()))
-        .with_transformer(Box::new(HavingAliasTransformer::new()))
         .with_transformer(Box::new(OrderByAliasTransformer::new()))
         .with_transformer(Box::new(CTEHoisterTransformer::new()));
 

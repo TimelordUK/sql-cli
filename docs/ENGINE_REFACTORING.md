@@ -1010,7 +1010,7 @@ feature work**, and so we can tell the difference between "this is awkward" and
   but JOIN ON, and the reason was a resolver nobody knew was separate.
 
 ### R15 — Query rewriters that stand in for engine features
-- **Status:** 🟡 OPEN — reviewed 2027-01-01, one removed
+- **Status:** 🟡 OPEN — reviewed 2027-01-01, two removed
 - **What:** `src/query_plan/` rewrites a query before the engine sees it. Most
   rewriters date from when the engine could do little. Each works only in the
   scopes it visits, so what it misses is often silently wrong.
@@ -1021,7 +1021,7 @@ feature work**, and so we can tell the difference between "this is awkward" and
 |---|---|---|---|
 | `InOperatorLifter` | none | Wrong rows in a join ([P81](SQL_PARITY.md#p81)), an extra column in `SELECT *` ([P68](SQL_PARITY.md#p68)), and slower | ✅ Deleted 2027-01-01 |
 | `CTEHoister` | none, but a FILE or WEB CTE in an inner query needs it | Names leak between scopes ([P84](SQL_PARITY.md#p84)) | Replace: the engine runs every CTE type in any scope, with [P73](SQL_PARITY.md#p73) |
-| `HavingAliasTransformer` | 9 | [P74](SQL_PARITY.md#p74), [P82](SQL_PARITY.md#p82) | Replace: the engine computes HAVING's aggregates |
+| `HavingAliasTransformer` | 9 | [P74](SQL_PARITY.md#p74), [P82](SQL_PARITY.md#p82) | ✅ Deleted 2027-01-01. The engine computes HAVING's aggregates |
 | `QualifyToWhereTransformer` | 2 | [P83](SQL_PARITY.md#p83) | Replace: the engine reads `qualify` after window functions |
 | `ExpressionLifter` | 3, all QUALIFY or a window function in WHERE | Copies the joins of the query it lifts from | Look again once QUALIFY is native |
 | `OrderByAliasTransformer` | 25 | [P85](SQL_PARITY.md#p85) | Keep for now. Replace when ORDER BY can evaluate expressions, with [R11](#r11) |
@@ -1031,8 +1031,20 @@ feature work**, and so we can tell the difference between "this is awkward" and
   ([P80](SQL_PARITY.md#p80)). Each removal from here is tested once for both.
 - **Precedent:** `WhereAliasExpander` and `GroupByAliasExpander` went this way in
   [P72](SQL_PARITY.md#p72).
-- **Agreed order, one PR each:** ✅ P80; native HAVING (P74, P82); native QUALIFY
+- **Agreed order, one PR each:** ✅ P80; ✅ native HAVING (P74, P82); native QUALIFY
   (P83); then P73 with P84 and `CTEHoister`.
+
+---
+
+### R16 — GROUP BY slows down sharply with many groups
+- **Status:** 🔴 OPEN
+- **Observed:** `SELECT id FROM t GROUP BY id`, every row its own group: 0.3 s for
+  20,000 rows, 1 s for 50,000, 3.5–5 s for 100,000. 200,000 took over two minutes.
+- **Likely cause:** `group_by_expressions` calls `DataView::new` for each group,
+  which lists every row of the table twice before `with_rows` replaces the lists.
+  The cost is groups × rows.
+- **Fix idea:** pass each group's rows on without building a full view first.
+- **Found:** 2027-01-01, timing native HAVING. It predates that change.
 
 ---
 

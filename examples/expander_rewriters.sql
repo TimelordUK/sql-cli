@@ -7,7 +7,6 @@
 --
 -- All these transformations are ENABLED BY DEFAULT (opt-out via flags):
 --   --no-expression-lifter    Disable expression lifting
---   --no-having-expansion     Disable HAVING auto-aliasing
 --   --no-cte-hoister          Disable CTE hoisting
 --
 -- Why these matter: They allow us to support SQL features that would
@@ -62,18 +61,9 @@ GROUP BY region_code;
 GO
 
 -- ====================================================================
--- 3. HAVING AUTO-ALIASING (HavingAliasTransformer)
+-- 3. AGGREGATES IN HAVING (done by the engine, not a rewriter)
 -- ====================================================================
--- Problem: HAVING with aggregate expressions requires special handling
--- Solution: Automatically create aliases for aggregates in SELECT, use in HAVING
---
--- Input SQL:
---   SELECT region, SUM(amount) FROM sales_data GROUP BY region HAVING SUM(amount) > 5000
---
--- Rewritten to:
---   SELECT region, SUM(amount) AS _agg_0 FROM sales_data GROUP BY region HAVING _agg_0 > 5000
---
--- This allows HAVING to work with aggregate results efficiently!
+-- HAVING can test any aggregate, whether or not it is selected.
 
 SELECT
     region,
@@ -171,7 +161,7 @@ GO
 --   1. Expression lifter (window function in WHERE)
 --   2. WHERE alias expansion (revenue_rank)
 --   3. GROUP BY alias expansion (region_code)
---   4. HAVING auto-aliasing (COUNT(*))
+--   4. An aggregate in HAVING (COUNT(*))
 
 SELECT
     UPPER(region) AS region_code,
@@ -211,7 +201,6 @@ GO
 --
 -- To disable specific transformers:
 --   ./target/release/sql-cli -f examples/expander_rewriters.sql --no-expression-lifter
---   ./target/release/sql-cli -f examples/expander_rewriters.sql --no-having-expansion
 --
 -- To test in single query mode (-q):
 --   ./target/release/sql-cli -q "SELECT amount * 1.1 AS adj FROM sales_data WHERE adj > 1000" -d data/sales_data.csv

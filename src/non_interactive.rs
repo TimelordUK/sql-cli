@@ -226,7 +226,6 @@ pub struct NonInteractiveConfig {
     pub table_style: TableStyle,      // Table styling preset (only affects table output format)
     pub styled: bool,                 // Whether to apply color styling rules
     pub style_file: Option<String>,   // Path to YAML style configuration file
-    pub no_having_expansion: bool,    // Disable HAVING clause auto-aliasing
     pub no_order_by_expansion: bool,  // Disable ORDER BY aggregate expansion
     pub no_qualify_to_where: bool,    // Disable QUALIFY to WHERE transformation
     pub no_expression_lifter: bool,   // Disable expression lifting transformer
@@ -239,7 +238,6 @@ fn make_transformer_config(config: &NonInteractiveConfig) -> crate::query_plan::
     crate::query_plan::TransformerConfig {
         enable_pivot_expander: true, // Always enabled
         enable_expression_lifter: !config.no_expression_lifter,
-        enable_having_expansion: !config.no_having_expansion,
         enable_order_by_expansion: !config.no_order_by_expansion,
         enable_qualify_to_where: !config.no_qualify_to_where,
         enable_ilike_to_like: true, // Always enabled
@@ -486,7 +484,6 @@ pub fn execute_non_interactive(config: NonInteractiveConfig) -> Result<()> {
         config.case_insensitive,
         config.auto_hide_empty,
         config.no_expression_lifter,
-        config.no_having_expansion,
         config.no_order_by_expansion,
         config.no_qualify_to_where,
         config.no_cte_hoister,
@@ -749,7 +746,6 @@ pub fn execute_script(config: NonInteractiveConfig) -> Result<()> {
         config.case_insensitive,
         config.auto_hide_empty,
         config.no_expression_lifter,
-        config.no_having_expansion,
         config.no_order_by_expansion,
         config.no_qualify_to_where,
         config.no_cte_hoister,

@@ -67,38 +67,10 @@ have no switch.
 
 ---
 
-### 4. HAVING Alias Transformer (`HavingAliasTransformer`)
+### 4. Aggregates in HAVING: no transformer
 
-**Purpose:** Automatically creates aliases for aggregates in SELECT, rewrites HAVING to use them
-
-**Flag:** `--no-having-expansion` (disable)
-
-**What it does:**
-- Detects aggregate functions in HAVING clause
-- Creates aliases for them in SELECT (if not already present)
-- Rewrites HAVING to reference the aliases
-
-**Example:**
-```sql
--- Input
-SELECT region, SUM(sales_amount)
-FROM sales
-GROUP BY region
-HAVING SUM(sales_amount) > 50000
-
--- Rewritten to
-SELECT region, SUM(sales_amount) AS _agg_0
-FROM sales
-GROUP BY region
-HAVING _agg_0 > 50000
-```
-
-**Why it matters:**
-- Avoids recomputing aggregates (compute once in SELECT, filter in HAVING)
-- Simplifies executor logic
-- Improves performance
-
-**Status:** ✅ Implemented, enabled by default
+The engine computes these for each group, in `src/data/group_by_expressions.rs`.
+`HavingAliasTransformer` used to add them to SELECT under an alias.
 
 ---
 
@@ -142,9 +114,7 @@ Transformers are applied in a **specific order** because some depend on others:
 ```
 1. ExpressionLifter      (lifts complex expressions to CTEs)
    ↓
-2. HavingAliasTransformer (adds aliases for aggregates, rewrites HAVING)
-   ↓
-3. CTEHoister            (hoists nested CTEs to top level)
+2. CTEHoister            (hoists nested CTEs to top level)
 ```
 
 **Order matters!** For example:
@@ -157,11 +127,10 @@ Transformers are applied in a **specific order** because some depend on others:
 ```bash
 # Disable individual transformers
 ./target/release/sql-cli -q "SELECT ..." --no-expression-lifter
-./target/release/sql-cli -q "SELECT ..." --no-having-expansion
 ./target/release/sql-cli -q "SELECT ..." --no-cte-hoister
 
 # Combine multiple disables
-./target/release/sql-cli -q "SELECT ..." --no-expression-lifter --no-having-expansion
+./target/release/sql-cli -q "SELECT ..." --no-expression-lifter
 
 # Show preprocessing steps (currently limited output)
 ./target/release/sql-cli -q "SELECT ..." --show-preprocessing
@@ -178,7 +147,6 @@ let config = TransformerConfig::all_enabled();
 // Custom configuration
 let config = TransformerConfig {
     enable_expression_lifter: true,
-    enable_having_expansion: true,
     enable_cte_hoister: false,  // Disable this one
 };
 
@@ -201,7 +169,7 @@ See `examples/expander_rewriters.sql` for comprehensive examples of all transfor
 # Test GROUP BY alias expansion
 ./target/release/sql-cli -q "SELECT UPPER(region) AS r, SUM(sales_amount) AS t FROM sales GROUP BY r" -d data/sales_data.csv
 
-# Test HAVING auto-aliasing
+# Test an aggregate in HAVING
 ./target/release/sql-cli -q "SELECT region, SUM(sales_amount) FROM sales GROUP BY region HAVING SUM(sales_amount) > 50000" -d data/sales_data.csv
 
 # Test expression lifter (window function in WHERE)
@@ -264,7 +232,6 @@ To add a new transformer:
    - Extract complex expressions to earlier CTEs
 
 8. **Aggregate expressions in ORDER BY** - `ORDER BY SUM(amount) DESC`
-   - Similar to HAVING transformer
 
 ### Priority Ranking
 
@@ -291,7 +258,6 @@ To add a new transformer:
 
 ### Benefits
 - Preprocessed queries often **faster** than naive execution
-- Example: HAVING transformer avoids recomputing aggregates
 - Example: IN lifter can enable index usage (future)
 
 ### When to Disable
@@ -318,14 +284,12 @@ RUST_LOG=debug ./target/release/sql-cli -q "SELECT ..." 2>&1 | grep -i transform
 ```bash
 # Disable all except one
 ./target/release/sql-cli -q "SELECT ..." \
-    --no-having-expansion \
     --no-cte-hoister
     # Only ExpressionLifter is running
 
 # Test with no transformers
 ./target/release/sql-cli -q "SELECT ..." \
     --no-expression-lifter \
-    --no-having-expansion \
     --no-cte-hoister
 ```
 

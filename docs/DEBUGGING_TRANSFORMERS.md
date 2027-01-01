@@ -27,12 +27,12 @@ SQL CLI provides powerful debugging tools to understand how queries are transfor
 **Example:**
 ```bash
 ./target/release/sql-cli data/sales_data.csv --show-transformations \
-    -q "SELECT region, COUNT(*) AS n FROM sales_data GROUP BY region HAVING COUNT(*) > 2"
+    -q "SELECT region, COUNT(*) AS n FROM sales_data GROUP BY region HAVING COUNT(*) > 2 ORDER BY COUNT(*) DESC"
 ```
 
 **Output:** each transformer that changed the query, with the SQL before and
-after it. SELECT aliases in WHERE and GROUP BY are resolved later, by the engine,
-so they do not appear here.
+after it. SELECT aliases in WHERE and GROUP BY, and aggregates in HAVING, are
+handled later, by the engine, so they do not appear here.
 
 **When to use:**
 - ✅ Understanding what transformers are doing
@@ -134,7 +134,6 @@ so they do not appear here.
 
 # Disable transformers one by one to isolate
 ./target/release/sql-cli -q "COMPLEX_QUERY" -d data.csv --show-transformations --no-expression-lifter
-./target/release/sql-cli -q "COMPLEX_QUERY" -d data.csv --show-transformations --no-having-expansion
 
 # Check transformer order in pipeline (docs/PREPROCESSOR_TRANSFORMERS.md)
 ```
@@ -146,8 +145,7 @@ so they do not appear here.
 Transformers run in this order (see pipeline.rs):
 
 1. **ExpressionLifter** - Lifts complex expressions to CTEs
-2. **HavingAliasTransformer** - Auto-aliases aggregates in HAVING
-3. **CTEHoister** - Hoists nested CTEs
+2. **CTEHoister** - Hoists nested CTEs
 
 **Order matters!** ExpressionLifter must run before CTEHoister because it creates CTEs.
 
@@ -179,19 +177,7 @@ Transformers run in this order (see pipeline.rs):
 - Original query with `GROUP BY r`
 - Transformed to `GROUP BY UPPER(region)`
 
-### Example 3: HAVING Auto-Aliasing
-
-```bash
-./target/release/sql-cli -q "SELECT region, SUM(sales_amount) FROM sales GROUP BY region HAVING SUM(sales_amount) > 50000" \
-    -d data/sales_data.csv \
-    --show-transformations
-```
-
-**Shows:**
-- Original query with `HAVING SUM(sales_amount) > 50000`
-- Transformed to add alias to SELECT and use in HAVING
-
-### Example 4: Expression Lifter (Window Functions)
+### Example 3: Expression Lifter (Window Functions)
 
 ```bash
 ./target/release/sql-cli -q "SELECT region, ROW_NUMBER() OVER (ORDER BY sales_amount) AS rn FROM sales WHERE ROW_NUMBER() OVER (ORDER BY sales_amount) <= 5" \
@@ -203,7 +189,7 @@ Transformers run in this order (see pipeline.rs):
 - Original query with window function in WHERE
 - Transformed to CTE with lifted expression
 
-### Example 5: All Transformers
+### Example 4: All Transformers
 
 ```bash
 ./target/release/sql-cli -f examples/expander_rewriters.sql --show-transformations
@@ -223,15 +209,11 @@ Sometimes you need to isolate which transformer is causing an issue:
 # Disable expression lifter
 --no-expression-lifter
 
-# Disable HAVING auto-aliasing
---no-having-expansion
-
 # Disable CTE hoisting
 --no-cte-hoister
 
 # Disable all (useful for baseline testing)
 --no-expression-lifter \
---no-having-expansion \
 --no-cte-hoister
 ```
 
@@ -356,7 +338,7 @@ The transformation output goes to `stderr`, so it won't interfere with automated
 | See what transformers did | `--show-transformations` | See SQL before/after each step |
 | Debug parser | `--query-plan` | See raw AST |
 | Pipeline stats | `--show-preprocessing` | See timing/stats |
-| Disable specific transformer | `--no-having-expansion` etc. | Test without a transformer |
+| Disable specific transformer | `--no-expression-lifter` etc. | Test without a transformer |
 | Production query | (no flags) | No overhead |
 
 **The `--show-transformations` flag is your best friend when working with transformers!**

@@ -84,6 +84,12 @@ Those are kept now, and the result is parsed again and compared before it is
 returned. The Neovim plugin leaves the buffer alone when formatting fails.
 
 ### 🐛 Bug Fixes
+- `HAVING` with an aggregate found nothing inside a subquery, as in
+  `IN (SELECT k ... GROUP BY k HAVING COUNT(*) > 1)`.
+- `HAVING` confused `COUNT(x)` with `COUNT(DISTINCT x)` when one of them was
+  selected.
+- `HAVING` now takes every aggregate, including `MEDIAN` and `STDDEV`, and works
+  without `GROUP BY`. The `--no-having-expansion` switch is gone.
 - `OFFSET` without `LIMIT` was ignored.
 - A subquery inside a CTE failed on the command line.
 - `UPPER(b.name) IN (...)` in a join tested the wrong table, and
