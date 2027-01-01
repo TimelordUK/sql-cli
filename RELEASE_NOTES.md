@@ -1,60 +1,41 @@
-# SQL CLI v1.88.0
+# SQL CLI v1.89.0
 
-**Release Date:** December 27, 2026
-
-## 📢 Release Notes
-
-Unknown table names are now errors; use the file's name or data. UNION, INTERSECT and EXCEPT now read the right tables, and ORDER BY/LIMIT apply to the whole result. A real column now wins over a SELECT alias of the same name. Correlated subqueries are refused instead of giving wrong answers. The formatter no longer drops parts of a query. See CHANGELOG.md for details.
+**Release Date:** January 01, 2027
 
 ## 📊 Release Overview
-- **Commits in this release:** 21
-- **Files updated:** 99
+- **Commits in this release:** 12
+- **Files updated:** 49
 
 ## ✨ Highlights
-
-### 🔍 Enhanced Debugging
-- **Better Diagnostics**: Improved error messages and state dumps
 
 ## 📝 Changes by Category
 
 ### 🚀 New Features
-- refuse every correlated subquery instead of answering wrongly (P3 step 3)
+- window functions over grouped rows (P26, P87, P88)
+- evaluate QUALIFY in the engine (P83, P15, R15)
+- compute HAVING's aggregates in the engine (P74, P82, R15)
 
 ### 🐛 Bug Fixes
-- ORDER BY and LIMIT after a UNION apply to the whole result (P78)
-- an unknown table name is an error; UNION arms read their own FROM (P70, P76, P77)
-- a real column wins over a SELECT alias (P72)
-- a method call keeps its table prefix (P71)
-- keep every clause and bracket, and refuse to change a query
-- leave the buffer alone when formatting fails (F1)
+- run queries the way the command line does (P80, P79)
 
-### 📚 Documentation
-- changelog for the parity and formatter fixes since v1.87.0
+### 🔧 Refactoring
+- review the query rewriters, and delete the IN lifter (R15, P68, P81)
 
 <details>
 <summary>📋 View all commits</summary>
 
-- Merge pull request #121 from TimelordUK/docs/changelog-and-handover (TimelordUK)
-- docs: changelog for the parity and formatter fixes since v1.87.0 (TimelordUK)
-- Merge pull request #120 from TimelordUK/fix/p78-union-tail (TimelordUK)
-- fix(parity): ORDER BY and LIMIT after a UNION apply to the whole result (P78) (TimelordUK)
-- Merge pull request #119 from TimelordUK/fix/p70-unknown-table (TimelordUK)
-- fix(parity): an unknown table name is an error; UNION arms read their own FROM (P70, P76, P77) (TimelordUK)
-- Merge pull request #118 from TimelordUK/feat/p3-correlated-errors (TimelordUK)
-- test(parity): add worked correlated-subquery examples, checked against DuckDB (TimelordUK)
-- feat(parity): refuse every correlated subquery instead of answering wrongly (P3 step 3) (TimelordUK)
-- Merge pull request #116 from TimelordUK/fix/p72-alias-vs-column (TimelordUK)
-- Merge pull request #117 from TimelordUK/ci/drop-macos-tests (TimelordUK)
-- ci: stop testing on macOS, and add Mac binaries after the release (TimelordUK)
-- fix(parity): a real column wins over a SELECT alias (P72) (TimelordUK)
-- Merge pull request #115 from TimelordUK/fix/p71-method-call-prefix (TimelordUK)
-- fix(parity): a method call keeps its table prefix (P71) (TimelordUK)
-- Merge pull request #114 from TimelordUK/fix/formatter-dropped-clauses (TimelordUK)
-- Merge pull request #113 from TimelordUK/fix/nvim-formatter-no-fallback (TimelordUK)
-- fix(formatter): keep every clause and bracket, and refuse to change a query (TimelordUK)
-- fix(nvim): leave the buffer alone when formatting fails (F1) (TimelordUK)
-- Merge pull request #112 from TimelordUK/test/formatter-roundtrip (TimelordUK)
-- test(formatter): pin what formatting a query keeps and loses (TimelordUK)
+- Merge pull request #127 from TimelordUK/fix/p26-windows-over-groups (TimelordUK)
+- feat(engine): window functions over grouped rows (P26, P87, P88) (TimelordUK)
+- Merge pull request #126 from TimelordUK/fix/r15-native-qualify (TimelordUK)
+- feat(engine): evaluate QUALIFY in the engine (P83, P15, R15) (TimelordUK)
+- Merge pull request #125 from TimelordUK/fix/r16-many-groups (TimelordUK)
+- perf(group-by): keep row numbers per group, not a view (R16) (TimelordUK)
+- Merge pull request #124 from TimelordUK/fix/r15-native-having (TimelordUK)
+- feat(engine): compute HAVING's aggregates in the engine (P74, P82, R15) (TimelordUK)
+- Merge pull request #123 from TimelordUK/fix/p80-one-query-path (TimelordUK)
+- fix(tui): run queries the way the command line does (P80, P79) (TimelordUK)
+- Merge pull request #122 from TimelordUK/docs/r15-rewriter-review (TimelordUK)
+- refactor(query-plan): review the query rewriters, and delete the IN lifter (R15, P68, P81) (TimelordUK)
 
 </details>
 
