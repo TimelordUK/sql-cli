@@ -216,8 +216,7 @@ impl ASTTransformer for OrderByAliasTransformer {
 
 impl OrderByAliasTransformer {
     /// Transform a SelectStatement and recurse into nested SELECT statements
-    /// (CTEs, FROM subqueries, set operations). Mirrors the recursion pattern
-    /// used by HavingAliasTransformer.
+    /// (CTEs, FROM subqueries, set operations).
     #[allow(deprecated)]
     fn transform_statement(&mut self, mut stmt: SelectStatement) -> Result<SelectStatement> {
         // Recurse into CTEs

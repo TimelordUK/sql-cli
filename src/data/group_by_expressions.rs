@@ -9,9 +9,9 @@ use crate::data::arithmetic_evaluator::ArithmeticEvaluator;
 use crate::data::data_view::DataView;
 use crate::data::datatable::{DataColumn, DataRow, DataTable, DataValue};
 use crate::data::query_engine::QueryEngine;
-use crate::sql::aggregates::contains_aggregate;
-use crate::sql::parser::ast::{SelectItem, SqlExpression};
-use crate::sql::parser::walk::visit_all;
+use crate::sql::aggregates::{contains_aggregate, is_aggregate_name};
+use crate::sql::parser::ast::{ColumnRef, SelectItem, SqlExpression};
+use crate::sql::parser::walk::{map_children, visit_all};
 use tracing::debug;
 
 /// Detailed phase information for GROUP BY operations
@@ -102,6 +102,10 @@ impl GroupByExpressions for QueryEngine {
             let key = GroupKey(key_values.clone()); // Need to clone here for the key
             group_rows.entry(key).or_default().push(row_idx);
         }
+        // With no keys the whole input is one group, even when it has no rows
+        if group_by_exprs.is_empty() {
+            group_rows.entry(GroupKey(Vec::new())).or_default();
+        }
         let phase2_time = phase2_start.elapsed();
         debug!(
             "GROUP BY Phase 2 (expression evaluation & key building): {:?}, created {} unique keys",
@@ -155,7 +159,17 @@ impl GroupByExpressions for QueryEngine {
             groups.len()
         );
 
-        check_columns_exist(&view, group_by_exprs, select_items, case_insensitive)?;
+        // HAVING reads its aggregates from columns computed for each group
+        let mut having_aggregates = Vec::new();
+        let having = having.map(|expr| take_aggregates(expr.clone(), &mut having_aggregates));
+
+        check_columns_exist(
+            &view,
+            group_by_exprs,
+            select_items,
+            &having_aggregates,
+            case_insensitive,
+        )?;
 
         // The result has one column per SELECT item, in SELECT order. Keys that
         // are not selected are not output (P66); a clause that needs one gets it
@@ -166,7 +180,8 @@ impl GroupByExpressions for QueryEngine {
             result_table.add_column(DataColumn::new(name));
         }
 
-        // HAVING sees every key under its own name, then the output columns.
+        // HAVING sees every key under its own name, then the output columns, then
+        // its own aggregates. One that is also selected is not computed again.
         let mut having_table = DataTable::new("having_eval");
         for (i, group_expr) in group_by_exprs.iter().enumerate() {
             having_table.add_column(DataColumn::new(&key_name(i, group_expr)));
@@ -174,6 +189,17 @@ impl GroupByExpressions for QueryEngine {
         for (name, _) in &output {
             having_table.add_column(DataColumn::new(name));
         }
+        for i in 0..having_aggregates.len() {
+            having_table.add_column(DataColumn::new(&having_aggregate_name(i)));
+        }
+        let selected_at: Vec<Option<usize>> = having_aggregates
+            .iter()
+            .map(|aggregate| {
+                output.iter().position(|(_, value)| {
+                    matches!(value, OutputValue::PerGroup(expr) if expressions_match(expr, aggregate))
+                })
+            })
+            .collect();
 
         // Phase 2: Process each group (aggregate computation)
         let phase2_start = Instant::now();
@@ -185,7 +211,9 @@ impl GroupByExpressions for QueryEngine {
         for (group_key, group_view) in groups {
             let agg_start = Instant::now();
             let group_rows = group_view.get_visible_rows();
-            let first_row = group_rows.first().copied();
+            // A group has no rows only when there are no keys. Aggregates still have
+            // a value then, and nothing else can be selected.
+            let first_row = group_rows.first().copied().unwrap_or(0);
             let mut evaluator = ArithmeticEvaluator::new(group_view.source())
                 .with_case_insensitive(case_insensitive)
                 .with_visible_rows(group_rows);
@@ -197,8 +225,8 @@ impl GroupByExpressions for QueryEngine {
                     // Unknown columns are already ruled out. What is left are
                     // data errors such as a zero divisor, which stay NULL for
                     // the group until P39 is settled.
-                    OutputValue::PerGroup(expr) => first_row
-                        .and_then(|row| evaluator.evaluate(expr, row).ok())
+                    OutputValue::PerGroup(expr) => evaluator
+                        .evaluate(expr, first_row)
                         .unwrap_or(DataValue::Null),
                 });
             }
@@ -207,11 +235,19 @@ impl GroupByExpressions for QueryEngine {
 
             // Evaluate HAVING clause if present
             let having_start = Instant::now();
-            if let Some(having_expr) = having {
+            if let Some(having_expr) = &having {
                 // Evaluate against a one-row table holding this group's values
                 let mut temp_table = having_table.clone();
                 let mut having_values = group_key.0.clone();
                 having_values.extend(row_values.iter().cloned());
+                for (aggregate, selected_at) in having_aggregates.iter().zip(&selected_at) {
+                    having_values.push(match selected_at {
+                        Some(i) => row_values[*i].clone(),
+                        None => evaluator
+                            .evaluate(aggregate, first_row)
+                            .unwrap_or(DataValue::Null),
+                    });
+                }
                 temp_table
                     .add_row(DataRow::new(having_values))
                     .map_err(|e| anyhow!("Failed to create temp table for HAVING: {}", e))?;
@@ -284,6 +320,28 @@ enum OutputValue<'a> {
     PerGroup(&'a SqlExpression),
 }
 
+/// The column HAVING reads its aggregate number `i` from
+fn having_aggregate_name(i: usize) -> String {
+    format!("__having_agg_{}", i + 1)
+}
+
+/// Replace each aggregate in a HAVING expression with a reference to the column
+/// holding its value, collecting the aggregates in column order. An aggregate is
+/// taken whole, so its arguments are left alone, as is any subquery.
+fn take_aggregates(expr: SqlExpression, found: &mut Vec<SqlExpression>) -> SqlExpression {
+    if matches!(&expr, SqlExpression::FunctionCall { name, .. } if is_aggregate_name(name)) {
+        let i = found
+            .iter()
+            .position(|known| expressions_match(known, &expr))
+            .unwrap_or_else(|| {
+                found.push(expr);
+                found.len() - 1
+            });
+        return SqlExpression::Column(ColumnRef::unquoted(having_aggregate_name(i)));
+    }
+    map_children(expr, |child| take_aggregates(child, found))
+}
+
 /// The name a GROUP BY key goes by when no SELECT item names it
 fn key_name(position: usize, group_expr: &SqlExpression) -> String {
     match group_expr {
@@ -333,6 +391,11 @@ fn plan_output<'a>(
                 };
                 output.push((column.name.clone(), OutputValue::Key(i)));
             }
+            SelectItem::Star { .. } | SelectItem::StarExclude { .. }
+                if group_by_exprs.is_empty() =>
+            {
+                return Err(anyhow!("SELECT * needs a GROUP BY to be used with HAVING"));
+            }
             // In a grouped query `*` means the grouping keys
             SelectItem::Star { .. } => {
                 for (i, group_expr) in group_by_exprs.iter().enumerate() {
@@ -371,8 +434,8 @@ fn depends_only_on_keys(expr: &SqlExpression, group_by_exprs: &[SqlExpression]) 
         })
 }
 
-/// Fail if a GROUP BY key or SELECT expression names a column that does not
-/// exist, using the evaluator's own resolution.
+/// Fail if a GROUP BY key, SELECT expression or HAVING aggregate names a column
+/// that does not exist, using the evaluator's own resolution.
 ///
 /// Checked up front because evaluation cannot be relied on to notice: it never
 /// happens when no rows match, and a grouped aggregate reads an error as NULL.
@@ -380,6 +443,7 @@ fn check_columns_exist(
     view: &DataView,
     group_by_exprs: &[SqlExpression],
     select_items: &[SelectItem],
+    having_aggregates: &[SqlExpression],
     case_insensitive: bool,
 ) -> Result<()> {
     let table = view.source();
@@ -392,7 +456,11 @@ fn check_columns_exist(
         SelectItem::Expression { expr, .. } => Some(expr),
         _ => None,
     });
-    for expr in group_by_exprs.iter().chain(selected) {
+    for expr in group_by_exprs
+        .iter()
+        .chain(selected)
+        .chain(having_aggregates)
+    {
         visit_all(expr, &mut |e| {
             if let SqlExpression::Column(column) = e {
                 if column.name != "*" {

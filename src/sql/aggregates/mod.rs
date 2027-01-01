@@ -642,21 +642,20 @@ impl Default for AggregateRegistry {
     }
 }
 
+/// Whether a function of this name is an aggregate, in either registry
+pub fn is_aggregate_name(name: &str) -> bool {
+    use crate::sql::aggregate_functions::AggregateFunctionRegistry;
+
+    AggregateRegistry::new().is_aggregate(name) || AggregateFunctionRegistry::new().contains(name)
+}
+
 /// Check if an expression contains aggregate functions
 pub fn contains_aggregate(expr: &crate::recursive_parser::SqlExpression) -> bool {
     use crate::recursive_parser::SqlExpression;
-    use crate::sql::aggregate_functions::AggregateFunctionRegistry;
 
     match expr {
         SqlExpression::FunctionCall { name, args, .. } => {
-            // Check old registry
-            let registry = AggregateRegistry::new();
-            if registry.is_aggregate(name) {
-                return true;
-            }
-            // Check new registry for migrated functions
-            let new_registry = AggregateFunctionRegistry::new();
-            if new_registry.contains(name) {
+            if is_aggregate_name(name) {
                 return true;
             }
             // Check nested expressions

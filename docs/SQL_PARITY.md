@@ -65,8 +65,8 @@ session apiece to fix properly, so **discovery is paused and the effort moves to
 picking them off**. Widen the corpus again when the open list is short, or
 opportunistically when a fix needs a case that doesn't exist yet.
 
-Corpus coverage today: tiers 01–10 and 12, **376 cases** (310 AGREE / 11 DIFFER /
-33 GAP / 1 OURS_ONLY / 21 BOTH_ERR as of 2027-01-01, after [P80](#p80), [P79](#p79), [P81](#p81) and the R15 cases, [P78](#p78), [P70](#p70), [P76](#p76), [P77](#p77), [P3](#p3) step 3, [P71](#p71) and [P72](#p72); before that `EXISTS` ([P3](#p3) step 2) and [P69](#p69); before that [P60](#p60),
+Corpus coverage today: tiers 01–10 and 12, **385 cases** (324 AGREE / 8 DIFFER /
+30 GAP / 1 OURS_ONLY / 22 BOTH_ERR as of 2027-01-01, after [P82](#p82), [P74](#p74), [P80](#p80), [P79](#p79), [P81](#p81) and the R15 cases, [P78](#p78), [P70](#p70), [P76](#p76), [P77](#p77), [P3](#p3) step 3, [P71](#p71) and [P72](#p72); before that `EXISTS` ([P3](#p3) step 2) and [P69](#p69); before that [P60](#p60),
 [P66](#p66), [P14](#p14), [P22](#p22), [P23](#p23), [P32](#p32), [P47](#p47) and [P65](#p65); before that,
 2026-10-10, [P63](#p63) and
 [P64](#p64) fixed the single-equality hash join's RIGHT layout and its operand
@@ -110,12 +110,12 @@ Suggested fix order, by silent blast radius:
 | ~~next~~ | ~~[P72](#p72) a SELECT alias beats a real column in WHERE and GROUP BY~~ | ✅ **Fixed 2026-12-27** |
 | ~~first~~ | ~~[P80](#p80) the TUI runs none of the rewriters~~ | ✅ **Fixed 2027-01-01**. Order for the rest of this group: [R15](ENGINE_REFACTORING.md#r15) |
 | ~~next~~ | ~~[P81](#p81) a computed `IN` reads the wrong table in a join~~ | ✅ **Fixed 2027-01-01**, by deleting a rewriter |
-| next | [P82](#p82) HAVING confuses `COUNT(x)` with `COUNT(DISTINCT x)` | Silent; same fix as [P74](#p74) |
+| ~~next~~ | ~~[P82](#p82) HAVING confuses `COUNT(x)` with `COUNT(DISTINCT x)`~~ | ✅ **Fixed 2027-01-01**, with [P74](#p74) |
 | next | [P83](#p83) QUALIFY is ignored in nested queries | Silent |
 | with P73 | [P84](#p84) a reused CTE name means the outer one | Silent, but rare |
 | then | [P85](#p85) DISTINCT with an unselected ORDER BY | Silent |
 | ~~next~~ | ~~[P79](#p79) OFFSET without LIMIT is ignored~~ | ✅ **Fixed 2027-01-01** |
-| next | [P74](#p74) an aggregate in HAVING is wrong inside a subquery | Silent, in a common shape: `IN (SELECT k … GROUP BY k HAVING COUNT(*) > 1)` finds nothing |
+| ~~next~~ | ~~[P74](#p74) an aggregate in HAVING is wrong inside a subquery~~ | ✅ **Fixed 2027-01-01** |
 | next | [P73](#p73) no subquery works inside a derived table or UNION arm | An error, but a wide gap, and [P3](#p3) step 4 wants it closed first |
 | ~~decide~~ | ~~[P70](#p70) unknown table reads the loaded file~~ | ✅ **Fixed 2026-12-27**, with [P76](#p76) and [P77](#p77) |
 | ~~next~~ | ~~[P78](#p78) ORDER BY / LIMIT after a UNION go to the last arm~~ | ✅ **Fixed 2026-12-27**. Found [P79](#p79) |
@@ -3054,17 +3054,18 @@ out of date.
 - **Found:** 2026-12-27, probing for P3 step 3.
 
 ### P74 — An aggregate in HAVING is wrong inside a subquery
-- **Status:** 🔴 OPEN — **silent**
-- **Corpus:** `05_subqueries.toml :: subquery_with_having` (DIFFER),
-  `subquery_with_having_max` (GAP)
+- **Status:** ✅ FIXED 2027-01-01, with [P82](#p82) — was silent
+- **Corpus:** `05_subqueries.toml :: subquery_with_having`,
+  `subquery_with_having_max`, `scalar_subquery_with_having`, `exists_with_having`,
+  `having_subquery_with_its_own_having`
 - **Observed:** `WHERE team IN (SELECT team FROM t GROUP BY team HAVING COUNT(*) > 1)`
-  returns no rows. With `MAX(score)` it is an error, "Column not found".
-- **Cause:** `HavingAliasTransformer` replaces the aggregates in HAVING with
-  computed columns. It enters CTEs, derived tables and UNION arms, but not
-  subqueries in expressions, so there `COUNT(*)` counts the one-row table HAVING
-  is evaluated on, and is always 1.
-- **Check with the fix:** other transformers may skip subqueries too, for example
-  ORDER BY and QUALIFY.
+  returned no rows. With `MAX(score)` it was an error, "Column not found".
+- **Cause:** `HavingAliasTransformer` replaced the aggregates in HAVING with
+  computed columns. It entered CTEs, derived tables and UNION arms, but not
+  subqueries in expressions, so there `COUNT(*)` counted the one-row table HAVING
+  is evaluated on, and was always 1.
+- **Same fault in other transformers:** QUALIFY is [P83](#p83), ORDER BY is
+  [P85](#p85).
 - **Found:** 2026-12-27, probing for P3 step 3.
 
 ### P75 — A SELECT alias needs `AS`
@@ -3162,17 +3163,21 @@ out of date.
 - **Found:** 2027-01-01, R15 review.
 
 ### P82 — HAVING confuses `COUNT(x)` with `COUNT(DISTINCT x)`
-- **Status:** 🔴 OPEN — **silent**
+- **Status:** ✅ FIXED 2027-01-01 — was silent
 - **Corpus:** `07_grouping.toml :: having_count_distinct_beside_count`,
-  `having_count_beside_count_distinct` (DIFFER); `having_median`,
-  `having_stddev` (GAP)
-- **Observed:** with both in one query, HAVING tests whichever is in the SELECT
-  list. `MEDIAN`, `STDDEV` and other aggregates in HAVING are an error, and so is
-  HAVING without GROUP BY.
-- **Cause:** `HavingAliasTransformer` matches aggregates by a text form that
-  leaves out DISTINCT, and knows only five names.
-- **Fix idea:** let the engine compute aggregates in HAVING, as it does in
-  SELECT. That also fixes [P74](#p74), and the rewriter goes.
+  `having_count_beside_count_distinct`, `having_sum_distinct_beside_sum`,
+  `having_median`, `having_stddev`, `having_without_group_by*`,
+  `having_aggregate_under_an_alias_of_its_column`
+- **Observed:** with both in one query, HAVING tested whichever was in the SELECT
+  list. `MEDIAN`, `STDDEV` and other aggregates in HAVING were an error, and so
+  was HAVING without GROUP BY.
+- **Cause:** `HavingAliasTransformer` matched aggregates by a text form that
+  left out DISTINCT, and knew only five names.
+- **Fix:** the engine computes HAVING's aggregates for each group, with the
+  evaluator it uses for SELECT (`group_by_expressions.rs`, `take_aggregates`). An
+  aggregate that is also selected is computed once. Without GROUP BY the whole
+  input is one group. `HavingAliasTransformer` and `--no-having-expansion` are
+  gone.
 - **Found:** 2027-01-01, R15 review.
 
 ### P83 — QUALIFY is ignored in a CTE, derived table, subquery or UNION arm

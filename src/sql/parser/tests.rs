@@ -312,7 +312,6 @@ fn test_parse_having_clause() {
 #[test]
 fn test_parse_having_clause_with_aggregate() {
     // Test that HAVING with aggregate functions now parses successfully
-    // (will be rewritten by HavingAliasTransformer in preprocessing pipeline)
     let query = "SELECT category, COUNT(*) FROM products GROUP BY category HAVING COUNT(*) > 5";
     let mut parser = Parser::new(query);
     let result = parser.parse();

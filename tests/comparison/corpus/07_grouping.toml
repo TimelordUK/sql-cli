@@ -193,25 +193,21 @@ sql = "SELECT LENGTH(label) AS len, COUNT(*) AS n FROM null_edges GROUP BY len O
 id = "having_count_distinct_beside_count"
 data = "null_edges.csv"
 sql = "SELECT team, COUNT(score) AS n FROM null_edges GROUP BY team HAVING COUNT(DISTINCT score) > 1 ORDER BY team"
-expect = "DIFFER"
 
 [[case]]
 id = "having_count_beside_count_distinct"
 data = "null_edges.csv"
 sql = "SELECT team, COUNT(DISTINCT score) AS n FROM null_edges GROUP BY team HAVING COUNT(score) > 1 ORDER BY team"
-expect = "DIFFER"
 
 [[case]]
 id = "having_median"
 data = "null_edges.csv"
 sql = "SELECT team FROM null_edges GROUP BY team HAVING MEDIAN(score) > 10 ORDER BY team"
-expect = "GAP"
 
 [[case]]
 id = "having_stddev"
 data = "null_edges.csv"
 sql = "SELECT team FROM null_edges GROUP BY team HAVING STDDEV(score) > 1 ORDER BY team"
-expect = "GAP"
 
 [[case]]
 id = "having_aggregate_expression"
@@ -222,3 +218,34 @@ sql = "SELECT team FROM null_edges GROUP BY team HAVING SUM(score) / COUNT(*) > 
 id = "having_aggregate_of_expression"
 data = "null_edges.csv"
 sql = "SELECT team FROM null_edges GROUP BY team HAVING SUM(score * 2) > 50 ORDER BY team"
+
+[[case]]
+id = "having_sum_distinct_beside_sum"
+data = "null_edges.csv"
+sql = "SELECT team, SUM(score) AS s FROM null_edges GROUP BY team HAVING SUM(DISTINCT score) < SUM(score) ORDER BY team"
+
+[[case]]
+id = "having_aggregate_under_an_alias_of_its_column"
+data = "null_edges.csv"
+sql = "SELECT team, MIN(score) AS score FROM null_edges GROUP BY team HAVING SUM(score) > 60 ORDER BY team"
+
+[[case]]
+id = "having_without_group_by"
+data = "null_edges.csv"
+sql = "SELECT COUNT(*) AS n FROM null_edges HAVING COUNT(*) > 1"
+
+[[case]]
+id = "having_without_group_by_false"
+data = "null_edges.csv"
+sql = "SELECT COUNT(*) AS n FROM null_edges HAVING COUNT(*) > 100"
+
+[[case]]
+id = "having_without_group_by_no_rows"
+data = "null_edges.csv"
+sql = "SELECT SUM(score) AS s, COUNT(*) AS n FROM null_edges WHERE id > 99 HAVING COUNT(*) = 0"
+
+[[case]]
+id = "having_unknown_column_in_aggregate"
+data = "null_edges.csv"
+sql = "SELECT team FROM null_edges GROUP BY team HAVING SUM(nope) > 1"
+expect = "BOTH_ERR"

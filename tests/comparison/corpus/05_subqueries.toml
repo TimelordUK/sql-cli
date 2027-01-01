@@ -207,14 +207,26 @@ expect = "GAP"
 id = "subquery_with_having"
 data = "null_edges.csv"
 sql = "SELECT id FROM null_edges WHERE team IN (SELECT team FROM null_edges GROUP BY team HAVING COUNT(*) > 1) ORDER BY id"
-# COUNT(*) counts a one-row working table, so nothing passes.
-expect = "DIFFER"
 
 [[case]]
 id = "subquery_with_having_max"
 data = "null_edges.csv"
 sql = "SELECT id FROM null_edges WHERE score IN (SELECT MAX(score) FROM null_edges GROUP BY team HAVING MAX(score) > 10) ORDER BY id"
-expect = "GAP"
+
+[[case]]
+id = "scalar_subquery_with_having"
+data = "null_edges.csv"
+sql = "SELECT (SELECT MAX(score) FROM null_edges GROUP BY team HAVING COUNT(*) = 3 AND team = 'beta') AS m"
+
+[[case]]
+id = "exists_with_having"
+data = "null_edges.csv"
+sql = "SELECT COUNT(*) AS n FROM null_edges WHERE NOT EXISTS (SELECT team FROM null_edges GROUP BY team HAVING COUNT(*) > 100)"
+
+[[case]]
+id = "having_subquery_with_its_own_having"
+data = "null_edges.csv"
+sql = "SELECT team FROM null_edges GROUP BY team HAVING COUNT(*) IN (SELECT COUNT(*) FROM null_edges GROUP BY team HAVING COUNT(*) > 2) ORDER BY team"
 
 # --- QUALIFY and CTE names in nested scopes (P83, P84) ---
 

@@ -15,19 +15,17 @@
 -- ============================================================================
 
 -- ----------------------------------------------------------------------------
--- Quick Win #1: HAVING Auto-Aliasing
+-- Quick Win #1: Aggregates in HAVING
 -- ----------------------------------------------------------------------------
--- Automatically adds aliases to aggregates and rewrites HAVING to use them
--- Before: SELECT region, COUNT(*) FROM sales GROUP BY region HAVING COUNT(*) > 5
--- After:  SELECT region, COUNT(*) as __agg_1 FROM sales GROUP BY region HAVING __agg_1 > 5
+-- The engine computes these for each group; no alias is needed
 
--- Example 1: Basic HAVING with auto-aliasing
+-- Example 1: Basic HAVING
 SELECT a, COUNT(*)
 FROM test_simple_math
 GROUP BY a
 HAVING COUNT(*) >= 1;
 
--- Example 2: HAVING with GROUP BY alias (two transformers working together!)
+-- Example 2: HAVING with a GROUP BY alias
 SELECT id % 3 as grp, COUNT(*), SUM(b)
 FROM test_simple_math
 GROUP BY grp
@@ -121,7 +119,7 @@ SELECT id % 3 as grp, COUNT(*) as cnt, SUM(b) as total
 FROM test_simple_math
 WHERE b > 50                  -- WHERE: can use simple comparisons
 GROUP BY grp                  -- GROUP BY: alias expansion
-HAVING cnt > 2 AND total > 100  -- HAVING: aggregate auto-aliasing
+HAVING cnt > 2 AND total > 100  -- HAVING: SELECT aliases work
 ORDER BY total DESC;          -- ORDER BY: works naturally (evaluated after SELECT)
 GO
 
@@ -226,8 +224,7 @@ GO
 -- 1. ExpressionLifter - Lifts window functions and column alias dependencies
 -- 2. WhereAliasExpander - Expands SELECT aliases in WHERE (Quick Win #2)
 -- 3. GroupByAliasExpander - Expands SELECT aliases in GROUP BY (Quick Win #3)
--- 4. HavingAliasTransformer - Adds aliases to aggregates, rewrites HAVING (Quick Win #1)
--- 5. CTEHoister - Hoists nested CTEs to top level
+-- 4. CTEHoister - Hoists nested CTEs to top level
 
 -- Performance Impact:
 -- - Transformation overhead: ~0.06ms total for all transformers
@@ -240,7 +237,7 @@ GO
 -- This is why:
 -- - WHERE needs alias expansion (evaluated before SELECT)
 -- - GROUP BY needs alias expansion (evaluated before SELECT)
--- - HAVING needs alias expansion (evaluated before SELECT, but after GROUP BY)
+-- - HAVING runs after GROUP BY, so the engine gives it the group's values
 -- - ORDER BY works naturally (evaluated after SELECT, aliases already exist)
 
 -- ============================================================================
@@ -261,4 +258,3 @@ GO
 -- Demo scripts:
 -- $ ./scripts/demo_where_alias_expansion.sh
 -- $ ./scripts/demo_group_by_alias_expansion.sh
--- $ ./scripts/demo_having_auto_alias.sh

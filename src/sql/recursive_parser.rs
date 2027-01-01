@@ -1128,15 +1128,8 @@ impl Parser {
 
         // Parse HAVING clause (must come after GROUP BY)
         let having = if matches!(self.current_token, Token::Having) {
-            if group_by.is_none() {
-                return Err("HAVING clause requires GROUP BY".to_string());
-            }
             self.advance();
             let having_expr = self.parse_expression()?;
-
-            // Note: Aggregate functions in HAVING are now supported via the
-            // HavingAliasTransformer preprocessing step, which automatically
-            // adds aliases and rewrites the HAVING clause to use them.
 
             Some(having_expr)
         } else {
