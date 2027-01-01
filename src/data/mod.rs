@@ -38,6 +38,7 @@ pub mod arithmetic_evaluator;
 pub mod batch_window_evaluator; // Batch evaluation for window functions
 pub mod column_resolution_error; // One home for the 'a.path not found' message
 pub mod group_by_expressions;
+pub mod grouped_windows;
 pub mod hash_join;
 pub mod query_engine;
 pub mod query_executor;

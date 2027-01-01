@@ -1,6 +1,9 @@
 # AST Transformation Ordering
 
-> `InOperatorLifter` was removed on 2027-01-01. See [R15](ENGINE_REFACTORING.md#r15).
+> Older than the current pipeline, and kept for the reasoning. `InOperatorLifter`,
+> and the HAVING and QUALIFY transformers, were removed on 2027-01-01: see
+> [R15](ENGINE_REFACTORING.md#r15). For what runs now, see
+> [PREPROCESSOR_TRANSFORMERS.md](PREPROCESSOR_TRANSFORMERS.md).
 
 This document explains the order in which AST transformers are applied in the preprocessing pipeline and why that order matters.
 

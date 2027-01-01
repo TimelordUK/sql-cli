@@ -53,6 +53,8 @@ pub struct PeerPosition {
     pub position: usize,
     pub first_peer: usize,
     pub last_peer: usize,
+    /// How many peer groups come before this row's
+    pub peer_group: usize,
     pub partition_rows: usize,
 }
 
@@ -72,6 +74,9 @@ pub struct OrderedPartition {
     /// With no ORDER BY every row is a peer of every other, so the single group
     /// spans the partition - which is exactly what SQL specifies there.
     peer_bounds: Vec<(usize, usize)>,
+
+    /// Which peer group each position is in, counting from 0
+    peer_groups: Vec<usize>,
 }
 
 impl OrderedPartition {
@@ -86,11 +91,21 @@ impl OrderedPartition {
             .collect();
 
         let peer_bounds = Self::compute_peer_bounds(&rows, table, sort_cols);
+        let mut groups_seen = 0;
+        let peer_groups = peer_bounds
+            .iter()
+            .enumerate()
+            .map(|(pos, &(first, _))| {
+                groups_seen += usize::from(pos == first);
+                groups_seen - 1
+            })
+            .collect();
 
         Self {
             rows,
             row_positions,
             peer_bounds,
+            peer_groups,
         }
     }
 
@@ -469,6 +484,7 @@ impl WindowContext {
             position,
             first_peer,
             last_peer,
+            peer_group: partition.peer_groups.get(position).copied()?,
             partition_rows: partition.rows.len(),
         })
     }
@@ -1162,102 +1178,18 @@ impl WindowContext {
         Ok(results)
     }
 
-    /// Get rank of a row within its partition
-    /// Ties get the same rank, and next rank(s) are skipped
+    /// Get rank of a row within its partition: ties share a rank, and the ranks
+    /// after them are skipped
     pub fn get_rank(&self, row_index: usize) -> i64 {
-        if let Some(partition_key) = self.row_to_partition.get(&row_index) {
-            if let Some(partition) = self.partitions.get(partition_key) {
-                // Get the value at this row for comparison
-                if let Some(position) = partition.get_position(row_index) {
-                    let mut rows_before = 0;
-
-                    // Compare with all previous rows in the partition
-                    for i in 0..position {
-                        let prev_row = partition.rows[i];
-                        if self.compare_rows_for_rank(prev_row, row_index) < 0 {
-                            rows_before += 1;
-                        }
-                    }
-
-                    let rank = rows_before + 1;
-                    return rank;
-                }
-            }
-        }
-        1 // Default if not found
+        self.get_peer_position(row_index)
+            .map_or(1, |row| row.first_peer as i64 + 1)
     }
 
     /// Get dense rank of a row within its partition
     /// Ties get the same rank, but ranks are not skipped
     pub fn get_dense_rank(&self, row_index: usize) -> i64 {
-        if let Some(partition_key) = self.row_to_partition.get(&row_index) {
-            if let Some(partition) = self.partitions.get(partition_key) {
-                if let Some(position) = partition.get_position(row_index) {
-                    let mut dense_rank = 1;
-                    let mut last_value_seen = None;
-
-                    // Look at all rows before this one
-                    for i in 0..position {
-                        let prev_row = partition.rows[i];
-                        let cmp = self.compare_rows_for_rank(prev_row, row_index);
-
-                        if cmp < 0 {
-                            // This row has a better rank
-                            if last_value_seen.is_none()
-                                || last_value_seen.map_or(true, |last| {
-                                    self.compare_rows_for_rank(last, prev_row) != 0
-                                })
-                            {
-                                dense_rank += 1;
-                                last_value_seen = Some(prev_row);
-                            }
-                        }
-                    }
-
-                    return dense_rank;
-                }
-            }
-        }
-        1 // Default if not found
-    }
-
-    /// Compare two rows based on ORDER BY columns for ranking
-    /// Returns -1 if row1 < row2, 0 if equal, 1 if row1 > row2
-    fn compare_rows_for_rank(&self, row1: usize, row2: usize) -> i32 {
-        let source_table = self.source.source();
-
-        for order_item in &self.spec.order_by {
-            if let SqlExpression::Column(col) = &order_item.expr {
-                if let Some(col_idx) = source_table.get_column_index(&col.name) {
-                    let val1 = source_table.get_value(row1, col_idx);
-                    let val2 = source_table.get_value(row2, col_idx);
-
-                    let cmp = match (val1, val2) {
-                        (Some(v1), Some(v2)) => {
-                            crate::data::datavalue_compare::compare_datavalues(v1, v2)
-                        }
-                        (None, Some(_)) => std::cmp::Ordering::Less,
-                        (Some(_), None) => std::cmp::Ordering::Greater,
-                        (None, None) => std::cmp::Ordering::Equal,
-                    };
-
-                    if cmp != std::cmp::Ordering::Equal {
-                        let result = match order_item.direction {
-                            SortDirection::Asc => cmp,
-                            SortDirection::Desc => cmp.reverse(),
-                        };
-
-                        return match result {
-                            std::cmp::Ordering::Less => -1,
-                            std::cmp::Ordering::Equal => 0,
-                            std::cmp::Ordering::Greater => 1,
-                        };
-                    }
-                }
-            }
-        }
-
-        0 // All columns equal
+        self.get_peer_position(row_index)
+            .map_or(1, |row| row.peer_group as i64 + 1)
     }
 
     /// Batch evaluate RANK function for multiple rows
