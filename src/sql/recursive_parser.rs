@@ -1143,9 +1143,6 @@ impl Parser {
             self.advance();
             let qualify_expr = self.parse_expression()?;
 
-            // Note: QUALIFY is handled by the QualifyToWhereTransformer preprocessing step
-            // which converts it to WHERE after window functions are lifted to CTEs
-
             Some(qualify_expr)
         } else {
             None

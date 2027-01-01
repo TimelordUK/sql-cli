@@ -65,8 +65,8 @@ session apiece to fix properly, so **discovery is paused and the effort moves to
 picking them off**. Widen the corpus again when the open list is short, or
 opportunistically when a fix needs a case that doesn't exist yet.
 
-Corpus coverage today: tiers 01–10 and 12, **385 cases** (324 AGREE / 8 DIFFER /
-30 GAP / 1 OURS_ONLY / 22 BOTH_ERR as of 2027-01-01, after [P82](#p82), [P74](#p74), [P80](#p80), [P79](#p79), [P81](#p81) and the R15 cases, [P78](#p78), [P70](#p70), [P76](#p76), [P77](#p77), [P3](#p3) step 3, [P71](#p71) and [P72](#p72); before that `EXISTS` ([P3](#p3) step 2) and [P69](#p69); before that [P60](#p60),
+Corpus coverage today: tiers 01–10 and 12, **398 cases** (341 AGREE / 5 DIFFER /
+29 GAP / 1 OURS_ONLY / 22 BOTH_ERR as of 2027-01-01, after [P83](#p83), [P82](#p82), [P74](#p74), [P80](#p80), [P79](#p79), [P81](#p81) and the R15 cases, [P78](#p78), [P70](#p70), [P76](#p76), [P77](#p77), [P3](#p3) step 3, [P71](#p71) and [P72](#p72); before that `EXISTS` ([P3](#p3) step 2) and [P69](#p69); before that [P60](#p60),
 [P66](#p66), [P14](#p14), [P22](#p22), [P23](#p23), [P32](#p32), [P47](#p47) and [P65](#p65); before that,
 2026-10-10, [P63](#p63) and
 [P64](#p64) fixed the single-equality hash join's RIGHT layout and its operand
@@ -104,14 +104,15 @@ Suggested fix order, by silent blast radius:
 | ~~beside R13~~ | ~~[P66](#p66) grouped output is not the SELECT list~~, ~~[P60](#p60) unknown `GROUP BY` column~~ | ✅ **Fixed 2026-12-25** — 222 → **229 AGREE**. One cause: the grouped table was built as keys plus aggregates and never matched to the SELECT list. Spun off [P67](#p67) |
 | then | [P20](#p20) `\|\|` with NULL | Decision already taken, but it is an operator in the value evaluator, so it is one fix now that R13 is done |
 | 9f | [P42](#p42) `MODE` is numeric-only | Companion to [R12](ENGINE_REFACTORING.md#r12), and cheap if taken with it: the shadowed implementation already handles non-numerics and preserves type, so the fix is largely to stop the live path throwing away what it knows. Also buys the corpus its clearest tie-break case |
-| 10 | [P25](#p25), [P26](#p26), [P15](#p15), [P67](#p67) | Hard errors — visible, so less urgent than any of the above |
+| 10 | [P25](#p25), [P26](#p26), [P67](#p67) | Hard errors — visible, so less urgent than any of the above |
 | ~~10~~ | ~~[P68](#p68) `__expr_1` in `SELECT *`~~ | ✅ **Fixed 2027-01-01**, with P81 |
 | ~~next~~ | ~~[P71](#p71) a method call ignores its table prefix~~ | ✅ **Fixed 2026-12-27**. Found [P72](#p72) |
 | ~~next~~ | ~~[P72](#p72) a SELECT alias beats a real column in WHERE and GROUP BY~~ | ✅ **Fixed 2026-12-27** |
 | ~~first~~ | ~~[P80](#p80) the TUI runs none of the rewriters~~ | ✅ **Fixed 2027-01-01**. Order for the rest of this group: [R15](ENGINE_REFACTORING.md#r15) |
 | ~~next~~ | ~~[P81](#p81) a computed `IN` reads the wrong table in a join~~ | ✅ **Fixed 2027-01-01**, by deleting a rewriter |
 | ~~next~~ | ~~[P82](#p82) HAVING confuses `COUNT(x)` with `COUNT(DISTINCT x)`~~ | ✅ **Fixed 2027-01-01**, with [P74](#p74) |
-| next | [P83](#p83) QUALIFY is ignored in nested queries | Silent |
+| ~~next~~ | ~~[P83](#p83) QUALIFY is ignored in nested queries~~, ~~[P15](#p15)~~ | ✅ **Fixed 2027-01-01** |
+| with [P26](#p26) | [P87](#p87) a window beside an ungrouped aggregate | Silent |
 | with P73 | [P84](#p84) a reused CTE name means the outer one | Silent, but rare |
 | then | [P85](#p85) DISTINCT with an unselected ORDER BY | Silent |
 | ~~next~~ | ~~[P79](#p79) OFFSET without LIMIT is ignored~~ | ✅ **Fixed 2027-01-01** |
@@ -820,8 +821,9 @@ annotation be removed.
   aggregates already finalize to 0 or NULL over an empty row set.
 
 ### P15 — `QUALIFY` rejects an inline window function
-- **Status:** 🔴 OPEN
-- **Corpus:** `09_window.toml :: qualify_row_number` (GAP). Controls:
+- **Status:** ✅ FIXED 2027-01-01, with [P83](#p83): the engine evaluates QUALIFY itself,
+  so nothing has to be lifted. The analysis below is the history.
+- **Corpus:** `09_window.toml :: qualify_row_number` (AGREE). Controls:
   `window_row_number`, `qualify_select_list_alias` (both AGREE).
 - **Observed:** `QUALIFY ROW_NUMBER() OVER (PARTITION BY region ORDER BY amount
   DESC) = 1` → `Expected column name, got: WindowFunction { ... }`
@@ -3191,11 +3193,18 @@ out of date.
 - **Found:** 2027-01-01, R15 review.
 
 ### P83 — QUALIFY is ignored in a CTE, derived table, subquery or UNION arm
-- **Status:** 🔴 OPEN — **silent**
+- **Status:** ✅ FIXED 2027-01-01 — was silent
 - **Corpus:** `05_subqueries.toml :: qualify_inside_*`
-- **Observed:** every row comes back, as if QUALIFY were not there.
-- **Cause:** `QualifyToWhereTransformer` changes only the outermost statement, and
-  the engine never reads `qualify`.
+- **Observed:** every row came back, as if QUALIFY were not there.
+- **Cause:** `QualifyToWhereTransformer` changed only the outermost statement, and
+  the engine never read `qualify`.
+- **Fix:** the engine filters after computing the SELECT list
+  (`query_engine.rs`, `apply_qualify`), so SELECT's own window functions still see
+  the rows QUALIFY drops. What the condition reads is computed beside them in
+  hidden columns. Also closes [P15](#p15). `QualifyToWhereTransformer` and
+  `--no-qualify-to-where` are gone.
+- **Left:** QUALIFY in a grouped query is a clear error, and waits for
+  [P26](#p26). Without any window function, we accept QUALIFY and DuckDB does not.
 - **Found:** 2027-01-01, R15 review.
 
 ### P84 — A CTE name reused in an inner query means the outer one
@@ -3218,6 +3227,21 @@ out of date.
 - **Cause:** `OrderByAliasTransformer` adds `id` as a hidden column, and DISTINCT
   then compares it too.
 - **Found:** 2027-01-01, R15 review.
+
+### P86 — `SELECT * EXCLUDE (x), expr` crashed
+- **Status:** ✅ FIXED 2027-01-01
+- **Corpus:** `09_window.toml :: star_exclude_beside_an_expression`,
+  `qualify_star_exclude`
+- **Cause:** a SELECT list with an expression expanded `*`, but not `* EXCLUDE`.
+- **Found:** 2027-01-01, while moving QUALIFY into the engine.
+
+### P87 — A window function beside an ungrouped aggregate gives a row per input row
+- **Status:** 🔴 OPEN — **silent**
+- **Corpus:** `09_window.toml :: window_beside_ungrouped_aggregate` (DIFFER)
+- **Observed:** `SELECT COUNT(*), ROW_NUMBER() OVER () FROM t` returns every row,
+  where DuckDB returns one.
+- **Fix idea:** with [P26](#p26): window functions run on the grouped rows.
+- **Found:** 2027-01-01, while moving QUALIFY into the engine.
 
 ---
 
